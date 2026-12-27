@@ -150,3 +150,7 @@ section:has(> .scan) { padding-bottom: 4.5rem; }
   .lignes li { grid-template-columns: 3.2rem auto 5.2rem 1fr 44px; padding: .6rem 0; }
   .lignes .nom { grid-column: 1 / -1; }
 }
+
+.annonce { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin: 0 0 .5rem; padding: .6rem .8rem; border-radius: 12px; background: var(--fond-bon); }
+.annonce button { flex: none; }
+main > [role=status]:has(.annonce) { position: sticky; z-index: 2; top: .5rem; }

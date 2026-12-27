@@ -148,22 +148,9 @@ function retirer(cle, enregistre) {
 // Les tickets en attente ne sont pas encore enregistrés : prévenir avant de fermer.
 const prevenir = (e) => aControler.value.length && e.preventDefault()
 
-// Une nouvelle version vient de s'installer : on y passe, sauf si cela ferait perdre un ticket en cours.
-const sw = navigator.serviceWorker
-let installee = !!sw?.controller
-function changerDeVersion() {
-  if (!installee) return (installee = true) // première installation : rien à recharger
-  if (!aControler.value.length && !etat.value) location.reload()
-  else messages.value.push('Nouvelle version prête. Termine ce ticket, puis ferme et rouvre l’appli.')
-}
-// Une appli installée peut rester ouverte des jours : on cherche une mise à jour à chaque retour.
-const chercherVersion = () => document.hidden || sw?.getRegistration().then((r) => r?.update()).catch(() => {}) // hors ligne
-
 onMounted(() => {
   addEventListener('beforeunload', prevenir)
   if (avecDossier) dossierConnu().then((d) => (dossier.value = d)).catch(console.error)
-  sw?.addEventListener('controllerchange', changerDeVersion)
-  document.addEventListener('visibilitychange', chercherVersion)
   recevoir().catch((e) => {
     console.error(e)
     messages.value.push('Le ticket partagé est illisible. Choisis-le ici.')
@@ -171,8 +158,6 @@ onMounted(() => {
 })
 onBeforeUnmount(() => {
   removeEventListener('beforeunload', prevenir)
-  sw?.removeEventListener('controllerchange', changerDeVersion)
-  document.removeEventListener('visibilitychange', chercherVersion)
 })
 </script>
 
