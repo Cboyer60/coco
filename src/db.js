@@ -91,13 +91,29 @@ export function ecartPrix({ achats }) {
   return { dernier, precedent, ecart: dernier.prix - precedent.prix, autreMagasin: precedent.magasin !== dernier.magasin }
 }
 
-// Achat le moins cher des 30 derniers jours, ou de tout l'historique s'il n'y en a pas (recent: false).
-// À prix égal, le plus récent : les achats sont déjà triés.
-export function meilleurPrix(achats, aujourdhui = new Date()) {
+// Prix vu en rayon, sans achat. Rangés sur le produit ; un seul par magasin et par jour, le dernier remplace.
+export const noterReleve = (id, { date, magasin, prix }) =>
+  db.transaction('rw', db.produits, async () => {
+    if (!magasin.trim() || !Number.isInteger(prix) || prix <= 0) throw new Error('Il manque le prix ou le magasin.')
+    const releve = { date, magasin: magasin.trim(), prix }
+    const { releves = [] } = await db.produits.get(id)
+    await db.produits.update(id, { releves: [releve, ...releves.filter((r) => !memeReleve(r, releve))] })
+  })
+export const retirerReleve = (id, releve) =>
+  db.produits.where('id').equals(id).modify((p) => { p.releves = p.releves.filter((r) => !memeReleve(r, releve)) })
+const memeReleve = (a, b) => a.date === b.date && a.magasin === b.magasin
+
+// Achats et prix vus en rayon, du plus récent au plus ancien.
+export const tousLesPrix = ({ achats, releves = [] }) =>
+  [...releves.map((r) => ({ ...r, vu: true })), ...achats].sort((a, b) => b.date.localeCompare(a.date))
+
+// Prix le plus bas des 30 derniers jours, ou de tout l'historique s'il n'y en a pas (recent: false).
+// À prix égal, le plus récent : la liste est déjà triée.
+export function meilleurPrix(prix, aujourdhui = new Date()) {
   const debut = new Date(aujourdhui)
   debut.setDate(debut.getDate() - 30)
-  const recents = achats.filter((a) => a.date >= debut.toLocaleDateString('sv')) // sv : AAAA-MM-JJ
-  const achat = (recents.length ? recents : achats).reduce((m, a) => (a.prix < m.prix ? a : m))
+  const recents = prix.filter((a) => a.date >= debut.toLocaleDateString('sv')) // sv : AAAA-MM-JJ
+  const achat = (recents.length ? recents : prix).reduce((m, a) => (a.prix < m.prix ? a : m))
   return { achat, recent: recents.length > 0 }
 }
 
@@ -123,6 +139,7 @@ export const fusionner = (source, cible) =>
       await t.where('produitId').equals(source).modify({ produitId: cible })
     const [s, c] = await db.produits.bulkGet([source, cible])
     if (s?.code && !c.code) await db.produits.update(cible, { code: s.code })
+    if (s?.releves) await db.produits.update(cible, { releves: [...(c.releves ?? []), ...s.releves] })
     await db.produits.delete(source)
   })
 
@@ -147,7 +164,8 @@ export async function restaurer(json) {
     const tickets = new Set(d.tickets.map((x) => x?.id))
     const produits = new Set(d.produits.map((x) => x?.id))
     valide = d.tickets.every((t) => typeof t?.date === 'string' && typeof t.magasin === 'string')
-      && d.produits.every((p) => typeof p?.nom === 'string')
+      && d.produits.every((p) => typeof p?.nom === 'string' && (p.releves === undefined || (Array.isArray(p.releves)
+        && p.releves.every((r) => typeof r?.date === 'string' && typeof r.magasin === 'string' && Number.isInteger(r.prix)))))
       && d.lignes.every((l) => tickets.has(l?.ticketId) && (l.produitId === null || produits.has(l.produitId))
         && Number.isInteger(l.prix) && Number.isInteger(l.quantite))
   }

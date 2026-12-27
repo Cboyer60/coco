@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
 import { centimes, euros, jour } from '../controle.js'
-import { fusionner, hausses, meilleurPrix, normaliser, produitsAvecAchats, relierCode, renommer } from '../db.js'
+import { fusionner, hausses, meilleurPrix, normaliser, noterReleve, produitsAvecAchats, relierCode, renommer, retirerReleve, tousLesPrix } from '../db.js'
 import Scanner from './Scanner.vue'
 
 const produits = ref([])
@@ -11,7 +11,10 @@ const ouvert = ref(null)
 const cible = ref('')
 const scan = ref(false)
 const code = ref('') // dernier code scanné
-const vu = ref(null) // prix relevé en rayon, en centimes
+const saisie = ref('') // prix vu en rayon, tel que tapé
+const vu = computed(() => centimes(saisie.value))
+const magasin = ref('')
+const note = ref('') // confirmation après enregistrement
 
 async function charger() {
   produits.value = await produitsAvecAchats()
@@ -23,7 +26,7 @@ const enHausse = computed(() => hausses(produits.value))
 const trouves = computed(() => produits.value.filter((p) => normaliser(p.nom).includes(normaliser(recherche.value))))
 const pourcent = (h) => `+${((h.ecart / h.precedent.prix) * 100).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} %`
 const scanne = computed(() => code.value && produits.value.find((p) => p.code === code.value))
-const meilleur = computed(() => scanne.value && meilleurPrix(scanne.value.achats))
+const meilleur = computed(() => scanne.value && meilleurPrix(tousLesPrix(scanne.value)))
 const comparaison = computed(() => {
   if (!Number.isInteger(vu.value) || !scanne.value) return ''
   const dire = (prix, quoi) => {
@@ -36,11 +39,30 @@ const comparaison = computed(() => {
   return `${phrase[0].toUpperCase()}${phrase.slice(1)}.`
 })
 
+// Magasins connus, du plus récemment utilisé au plus ancien.
+const connus = computed(() => [...new Set(produits.value.flatMap(tousLesPrix).sort((a, b) => b.date.localeCompare(a.date)).map((x) => x.magasin))])
+const aujourdhui = () => new Date().toLocaleDateString('sv') // AAAA-MM-JJ
+
+async function noter() {
+  const lieu = connus.value.find((m) => normaliser(m) === normaliser(magasin.value)) ?? magasin.value.trim()
+  const phrase = comparaison.value
+  await noterReleve(scanne.value.id, { date: aujourdhui(), magasin: lieu, prix: vu.value })
+  magasin.value = lieu // reste proposé pour le produit suivant
+  note.value = `Enregistré : ${euros(vu.value)} € à ${lieu}. ${phrase}`
+  saisie.value = ''
+  await charger()
+}
+async function oublier(p, r) {
+  if (!confirm(`Supprimer le prix ${euros(r.prix)} € vu à ${r.magasin} le ${jour(r.date)} ?`)) return
+  await retirerReleve(p.id, r)
+  await charger()
+}
 function codeLu(c) {
+  note.value = ''
   scan.value = false
   code.value = c
   cible.value = ''
-  vu.value = null
+  saisie.value = ''
 }
 async function relier() {
   await relierCode(cible.value, code.value)
@@ -76,10 +98,15 @@ async function reunir(p) {
           <p>Dernier achat : <b>{{ euros(scanne.achats[0].prix) }} €</b><small> · {{ scanne.achats[0].magasin }}, {{ jour(scanne.achats[0].date) }}</small></p>
           <p>
             {{ meilleur.recent ? 'Meilleur prix sur 30 jours' : 'Meilleur prix, plus ancien que 30 jours' }} :
-            <b>{{ euros(meilleur.achat.prix) }} €</b><small> · {{ meilleur.achat.magasin }}, {{ jour(meilleur.achat.date) }}</small>
+            <b>{{ euros(meilleur.achat.prix) }} €</b><small> · {{ meilleur.achat.magasin }}, {{ jour(meilleur.achat.date) }}{{ meilleur.achat.vu ? ', vu en rayon' : '' }}</small>
           </p>
-          <label>Prix vu en rayon (€) <input :value="euros(vu)" inputmode="decimal" @change="vu = centimes($event.target.value)" /></label>
-          <p role="status" class="etat">{{ comparaison }}</p>
+          <form class="releve" @submit.prevent="noter">
+            <label>Prix vu en rayon (€) <input v-model="saisie" inputmode="decimal" autocomplete="off" @input="note = ''" /></label>
+            <label>Magasin <input v-model="magasin" list="magasins" placeholder="Ex. : Lidl Persan" autocomplete="off" /></label>
+            <datalist id="magasins"><option v-for="m in connus" :key="m" :value="m"></option></datalist>
+            <p role="status" class="etat">{{ note || comparaison }}</p>
+            <button class="principal" :disabled="!(vu > 0) || !magasin.trim()">Enregistrer ce prix</button>
+          </form>
         </template>
         <template v-else>
           <p>Code {{ code }} inconnu. Les tickets ne donnent pas les codes-barres : indique une fois le produit, l'appli s'en souvient.</p>
@@ -119,9 +146,9 @@ async function reunir(p) {
             <table>
               <thead><tr><th>Date</th><th>Magasin</th><th class="nombre">Prix</th></tr></thead>
               <tbody>
-                <tr v-for="(a, i) in p.achats" :key="i">
+                <tr v-for="(a, i) in tousLesPrix(p)" :key="i">
                   <td>{{ jour(a.date) }}</td>
-                  <td>{{ a.magasin }}</td>
+                  <td>{{ a.magasin }}<button v-if="a.vu" class="vu" :aria-label="`Supprimer le prix vu à ${a.magasin} le ${jour(a.date)}`" @click="oublier(p, a)">vu en rayon ×</button></td>
                   <td class="nombre">{{ a.quantite > 1 ? `${a.quantite} × ` : '' }}{{ euros(a.prix) }} €</td>
                 </tr>
               </tbody>

@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto'
 import { beforeEach, expect, it } from 'vitest'
-import { db, dejaImporte, enregistrerTicket, exporter, fusionner, hausses, meilleurPrix, nommer, normaliser, produitsAvecAchats, relierCode, restaurer, supprimerTicket } from '../src/db.js'
+import { db, dejaImporte, enregistrerTicket, exporter, fusionner, hausses, meilleurPrix, nommer, normaliser, noterReleve, produitsAvecAchats, relierCode, restaurer, retirerReleve, supprimerTicket, tousLesPrix } from '../src/db.js'
 
 let n = 0
 const ticket = (date, magasin, ...lignes) => ({
@@ -115,4 +115,31 @@ it('trouve le meilleur prix des 30 derniers jours, sinon de tout l’historique'
     .map(([date, magasin, prix]) => ({ date, magasin, prix }))
   expect(meilleurPrix(achats, new Date(2026, 2, 31))).toMatchObject({ achat: { magasin: 'B', prix: 110 }, recent: true })
   expect(meilleurPrix(achats, new Date(2026, 5, 1))).toMatchObject({ achat: { magasin: 'D', prix: 90 }, recent: false })
+})
+
+it('garde les prix vus en rayon, sans les compter comme des achats', async () => {
+  await importer(ticket('2026-01-01', 'A', ['X', 100], ['Y', 50]))
+  const produit = async (nom) => (await produitsAvecAchats()).find((p) => p.nom === nom)
+  const { id } = await produit('X')
+  await noterReleve(id, { date: '2026-01-09', magasin: 'Lidl', prix: 95 })
+  await noterReleve(id, { date: '2026-01-09', magasin: ' Lidl ', prix: 90 }) // corrigé le jour même
+  const p = await produit('X')
+  expect(p.achats).toHaveLength(1)
+  expect(tousLesPrix(p).map((x) => [x.magasin, x.prix, !!x.vu])).toEqual([['Lidl', 90, true], ['A', 100, false]])
+  expect(meilleurPrix(tousLesPrix(p), new Date(2026, 0, 10)).achat).toMatchObject({ magasin: 'Lidl', prix: 90 })
+  expect(hausses(await produitsAvecAchats())).toEqual([])
+  for (const faux of [{ magasin: ' ', prix: 90 }, { magasin: 'Lidl', prix: null }, { magasin: 'Lidl', prix: 0 }])
+    await expect(noterReleve(id, { date: '2026-01-09', ...faux })).rejects.toThrow('manque')
+
+  const avant = await exporter()
+  await restaurer(JSON.stringify(avant))
+  expect(await exporter()).toEqual(avant)
+  avant.donnees.produits.find((x) => x.id === id).releves = [{ prix: 'x' }]
+  await expect(restaurer(JSON.stringify(avant))).rejects.toThrow()
+
+  await fusionner(id, (await produit('Y')).id)
+  const y = await produit('Y')
+  expect(y.releves).toHaveLength(1)
+  await retirerReleve(y.id, y.releves[0])
+  expect((await produit('Y')).releves).toEqual([])
 })
