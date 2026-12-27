@@ -10,6 +10,8 @@ npm run build    # version à publier, dans dist/
 npm run preview  # essayer la version construite
 ```
 
+Sur Android, l'application installée apparaît dans le menu Partager (`public/partage.js`).
+
 Node 24 (`.nvmrc`). Le mode hors ligne demande HTTPS, ou `localhost`.
 
 `tests/prive/` contient le texte de vrais tickets : il est exclu de git et ne doit pas être publié.

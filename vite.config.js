@@ -20,8 +20,16 @@ export default defineConfig({
           { src: 'icone-192.png', sizes: '192x192', type: 'image/png' },
           { src: 'icone-512.png', sizes: '512x512', type: 'image/png' },
         ],
+        // Android seulement : iOS ne le gère pas.
+        share_target: {
+          action: './partager',
+          method: 'POST',
+          enctype: 'multipart/form-data',
+          params: { files: [{ name: 'tickets', accept: ['application/pdf', '.pdf', 'image/jpeg', 'image/png'] }] },
+        },
       },
       workbox: {
+        importScripts: ['partage.js'],
         globPatterns: ['**/*.{js,mjs,css,html,png,gz}'],
         maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
       },

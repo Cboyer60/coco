@@ -3,6 +3,7 @@ import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { controler } from '../controle.js'
 import { dejaImporte, nommer } from '../db.js'
 import { lireTicket } from '../lecture/regles.js'
+import { fichiersPartages } from '../partage.js'
 import Controle from './Controle.vue'
 
 const emit = defineEmits(['enregistre'])
@@ -24,11 +25,26 @@ async function lire(reglages, lirePages, abandonner = () => false) {
   return meilleur.ticket
 }
 
-async function importer(evenement, enPhoto) {
+function choisir(evenement, enPhoto) {
   const fichiers = [...evenement.target.files]
   evenement.target.value = '' // permet de rechoisir le même fichier
-  if (!fichiers.length) return
   messages.value = []
+  return importer(fichiers, enPhoto)
+}
+
+// Tickets envoyés par le menu Partager d'Android.
+async function recevoir() {
+  const fichiers = await fichiersPartages()
+  const demande = location.search === '?partage'
+  if (demande) history.replaceState(null, '', location.pathname) // recharger la page ne redemande rien
+  if (demande && !fichiers.length) messages.value.push("Aucun fichier reçu. Enregistre le ticket sur le téléphone, puis choisis-le ici.")
+  const estPhoto = (f) => f.type.startsWith('image/')
+  await importer(fichiers.filter((f) => !estPhoto(f)), false)
+  await importer(fichiers.filter(estPhoto), true)
+}
+
+async function importer(fichiers, enPhoto) {
+  if (!fichiers.length) return
   etat.value = 'Préparation…'
   let pdf
   try {
@@ -70,7 +86,13 @@ function retirer(cle, enregistre) {
 
 // Les tickets en attente ne sont pas encore enregistrés : prévenir avant de fermer.
 const prevenir = (e) => aControler.value.length && e.preventDefault()
-onMounted(() => addEventListener('beforeunload', prevenir))
+onMounted(() => {
+  addEventListener('beforeunload', prevenir)
+  recevoir().catch((e) => {
+    console.error(e)
+    messages.value.push('Le ticket partagé est illisible. Choisis-le ici.')
+  })
+})
 onBeforeUnmount(() => removeEventListener('beforeunload', prevenir))
 </script>
 
@@ -80,11 +102,11 @@ onBeforeUnmount(() => removeEventListener('beforeunload', prevenir))
     <div class="actions gauche">
       <label class="bouton principal" :class="{ inactif: etat }">
         Choisir des tickets PDF
-        <input type="file" accept="application/pdf,.pdf" multiple class="cache" :disabled="!!etat" @change="importer($event, false)" />
+        <input type="file" accept="application/pdf,.pdf" multiple class="cache" :disabled="!!etat" @change="choisir($event, false)" />
       </label>
       <label class="bouton" :class="{ inactif: etat }">
         Photographier un ticket
-        <input type="file" accept="image/jpeg,image/png" multiple class="cache" :disabled="!!etat" @change="importer($event, true)" />
+        <input type="file" accept="image/jpeg,image/png" multiple class="cache" :disabled="!!etat" @change="choisir($event, true)" />
       </label>
     </div>
     <p role="status" class="etat">{{ etat }}</p>
