@@ -31,6 +31,9 @@ button:disabled, .inactif { opacity: .45; cursor: not-allowed; }
 progress { flex: 1; accent-color: var(--accent); }
 h1 small { font-size: .9rem; font-weight: normal; }
 .messages { margin: 1rem 0; padding: .6rem .8rem; border-radius: 8px; background: var(--fond-faux); color: var(--faux); overflow-wrap: anywhere; }
+.enregistres { margin: 1rem 0; }
+.enregistres li { display: flex; justify-content: space-between; align-items: center; gap: .8rem; padding: .6rem .8rem; margin-bottom: .5rem; border-radius: 8px; background: var(--fond-bon); }
+.enregistres small { display: block; }
 .nombre { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .nom { overflow-wrap: anywhere; }
 

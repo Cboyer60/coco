@@ -1,7 +1,8 @@
 <script setup>
 import { onBeforeUnmount, onMounted, ref } from 'vue'
-import { controler } from '../controle.js'
-import { dejaImporte, nommer } from '../db.js'
+import { controler, euros, jour } from '../controle.js'
+import { dejaImporte, enregistrerTicket, nommer, supprimerTicket } from '../db.js'
+import { autoriser, choisirDossier, dossierConnu, marquerLus, nouveauxPdf } from '../dossier.js'
 import { recouper } from '../lecture/recouper.js'
 import { lireTicket } from '../lecture/regles.js'
 import { fichiersPartages } from '../partage.js'
@@ -9,6 +10,10 @@ import Controle from './Controle.vue'
 
 const emit = defineEmits(['enregistre'])
 const aControler = ref([])
+const enregistres = ref([]) // enregistrés sans contrôle, encore annulables
+const dossier = ref(null)
+const avecDossier = 'showDirectoryPicker' in window // Chrome, pas Safari ni Firefox
+const info = ref('')
 const etat = ref('')
 const avancement = ref(0) // part lue de tous les tickets choisis, de 0 à 1
 const version = __VERSION__
@@ -23,7 +28,8 @@ async function lire(reglages, lirePages, abandonner = () => false) {
   for (const [essai, reglage] of reglages.entries()) {
     // La première lecture suffit le plus souvent : elle remplit 80 % de la barre, les relectures se partagent le reste.
     const part = (x) => (essai ? 0.8 + (0.2 * (essai - 1 + x)) / (reglages.length - 1) : 0.8 * x)
-    const ticket = lireTicket(await lirePages(reglage, essai ? ', vérification' : '', part))
+    const { textes, exact } = await lirePages(reglage, essai ? ', vérification' : '', part)
+    const ticket = { ...lireTicket(textes), exact }
     const { ok, ecart } = controler(ticket)
     const faute = ok ? -1 : ticket.enseigne && ticket.total !== null ? Math.abs(ecart) : Infinity
     if (!meilleur || faute < meilleur.faute) meilleur = { ticket, faute }
@@ -38,8 +44,32 @@ async function lire(reglages, lirePages, abandonner = () => false) {
 function choisir(evenement, enPhoto) {
   const fichiers = [...evenement.target.files]
   evenement.target.value = '' // permet de rechoisir le même fichier
-  messages.value = []
+  vider()
   return importer(fichiers, enPhoto)
+}
+function vider() {
+  messages.value = []
+  enregistres.value = []
+  info.value = ''
+}
+
+// Ajoute les nouveaux PDF du dossier. Ceux qui ne sont pas enregistrés seront reproposés la fois suivante.
+async function synchroniser(changer) {
+  vider()
+  try {
+    if (changer || !dossier.value) dossier.value = await choisirDossier()
+    if (!(await autoriser(dossier.value))) {
+      messages.value.push("L'accès au dossier est refusé. Touche à nouveau Synchroniser pour l'autoriser.")
+      return
+    }
+    const fichiers = await nouveauxPdf(dossier.value)
+    if (!fichiers.length) info.value = `Aucun nouveau ticket dans « ${dossier.value.name} ».`
+    await marquerLus(await importer(fichiers, false))
+  } catch (e) {
+    if (e.name === 'AbortError') return // choix du dossier annulé
+    console.error(e)
+    messages.value.push('Dossier illisible. Choisis-le à nouveau avec « Changer de dossier ».')
+  }
 }
 
 // Tickets envoyés par le menu Partager d'Android.
@@ -53,8 +83,10 @@ async function recevoir() {
   await importer(fichiers.filter(estPhoto), true)
 }
 
+// Renvoie les fichiers dont le ticket est enregistré, maintenant ou déjà avant.
 async function importer(fichiers, enPhoto) {
-  if (!fichiers.length) return
+  const faits = []
+  if (!fichiers.length) return faits
   etat.value = 'Préparation…'
   avancement.value = 0
   let pdf
@@ -71,12 +103,20 @@ async function importer(fichiers, enPhoto) {
           avancement.value = (i + part((p - 1 + x) / n)) / fichiers.length
           etat.value = `Ticket ${i + 1} sur ${fichiers.length}, page ${p} sur ${n}${suite}`
         }), (t) => !t.enseigne)])
-    for (const [nom, lireUn] of tickets) {
+    for (const [i, [nom, lireUn]] of tickets.entries()) {
       try {
         const ticket = await lireUn()
-        if (await dejaImporte(ticket)) messages.value.push(`${nom} : déjà enregistré.`)
-        else if (!ticket.enseigne || !ticket.lignes.length) {
+        if (await dejaImporte(ticket)) {
+          messages.value.push(`${nom} : déjà enregistré.`)
+          faits.push(fichiers[i])
+        } else if (!ticket.enseigne || !ticket.lignes.length) {
           messages.value.push(`${nom} : ticket Leclerc non reconnu.${enPhoto ? ' Reprends la photo à plat, bien éclairée, avec le haut du ticket visible.' : ''}`)
+        } else if (ticket.exact && controler(ticket).ok) {
+          // Texte exact et compte bon : rien à vérifier. Après OCR, un nom peut être faux : on demande.
+          const id = await enregistrerTicket(await nommer(ticket))
+          navigator.storage?.persist?.() // demande au navigateur de ne pas effacer les données
+          enregistres.value.push({ id, ticket })
+          faits.push(fichiers[i])
         } else aControler.value.push({ cle: ++numero, ticket: await nommer(ticket) })
       } catch (e) {
         console.error(e)
@@ -90,6 +130,12 @@ async function importer(fichiers, enPhoto) {
     await pdf?.fermerOcr()
     etat.value = ''
   }
+  return faits
+}
+
+async function annuler(x) {
+  await supprimerTicket(x.id)
+  enregistres.value = enregistres.value.filter((y) => y.id !== x.id)
 }
 
 function retirer(cle, enregistre) {
@@ -113,6 +159,7 @@ const chercherVersion = () => document.hidden || sw?.getRegistration().then((r) 
 
 onMounted(() => {
   addEventListener('beforeunload', prevenir)
+  if (avecDossier) dossierConnu().then((d) => (dossier.value = d)).catch(console.error)
   sw?.addEventListener('controllerchange', changerDeVersion)
   document.addEventListener('visibilitychange', chercherVersion)
   recevoir().catch((e) => {
@@ -140,12 +187,24 @@ onBeforeUnmount(() => {
         <input type="file" accept="image/jpeg,image/png" multiple class="cache" :disabled="!!etat" @change="choisir($event, true)" />
       </label>
     </div>
-    <p role="status" class="etat">{{ etat }}</p>
+    <div v-if="avecDossier" class="actions gauche">
+      <button :disabled="!!etat || aControler.length > 0" @click="synchroniser(false)">{{ dossier ? `Synchroniser « ${dossier.name} »` : 'Synchroniser un dossier' }}</button>
+      <button v-if="dossier" :disabled="!!etat || aControler.length > 0" @click="synchroniser(true)">Changer de dossier</button>
+    </div>
+    <p role="status" class="etat">{{ etat || info }}</p>
     <p v-if="etat" class="avancement">
       <progress :value="avancement" aria-label="Lecture des tickets"></progress> {{ Math.round(avancement * 100) }} %
     </p>
     <ul v-if="messages.length" class="messages">
       <li v-for="m in messages" :key="m">{{ m }}</li>
+    </ul>
+    <ul v-if="enregistres.length" class="enregistres" role="status">
+      <li v-for="x in enregistres" :key="x.id">
+        <span>Enregistré : <b>{{ x.ticket.magasin }}</b>, {{ jour(x.ticket.date) }}
+          <small>{{ euros(x.ticket.total) }} €, {{ x.ticket.nbArticles }} article{{ x.ticket.nbArticles > 1 ? 's' : '' }}, le compte est bon</small>
+        </span>
+        <button :aria-label="`Annuler l'enregistrement du ticket ${x.ticket.magasin} du ${jour(x.ticket.date)}`" @click="annuler(x)">Annuler</button>
+      </li>
     </ul>
     <p v-if="!aControler.length && !etat" class="discret">
       Les tickets Leclerc sont lus sur cet appareil. Rien n'est envoyé, et ni le PDF ni la photo ne sont gardés.

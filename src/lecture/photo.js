@@ -151,5 +151,5 @@ export async function lirePhotos(fichiers, reglage, progression = () => {}) {
     textes.push(await reconnaitre(canvas, (part) => progression(i + 1, fichiers.length, part)))
     liberer(canvas)
   }
-  return textes
+  return { textes, exact: false }
 }

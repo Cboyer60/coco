@@ -41,12 +41,13 @@ export async function fermerOcr() {
   await (await w?.catch(() => null))?.terminate()
 }
 
-// Renvoie le texte de chaque page. progression(page, total, part lue de la page).
+// Renvoie le texte de chaque page ; exact : tout vient du PDF, rien de l'OCR. progression(page, total, part lue de la page).
 export async function lirePdf(fichier, largeur, progression = () => {}) {
   const tache = getDocument({ data: new Uint8Array(await fichier.arrayBuffer()) })
   try {
     const pdf = await tache.promise
     const textes = []
+    let exact = true
     for (let i = 1; i <= pdf.numPages; i++) {
       progression(i, pdf.numPages, 0)
       const page = await pdf.getPage(i)
@@ -56,6 +57,7 @@ export async function lirePdf(fichier, largeur, progression = () => {}) {
         textes.push(texte)
         continue
       }
+      exact = false
       const viewport = page.getViewport({ scale: largeur / page.getViewport({ scale: 1 }).width })
       const canvas = document.createElement('canvas')
       canvas.width = viewport.width
@@ -64,7 +66,7 @@ export async function lirePdf(fichier, largeur, progression = () => {}) {
       textes.push(await reconnaitre(canvas, (part) => progression(i, pdf.numPages, part)))
       canvas.width = canvas.height = 0 // Safari libère mal la mémoire des canvas
     }
-    return textes
+    return { textes, exact }
   } finally {
     await tache.destroy()
   }
