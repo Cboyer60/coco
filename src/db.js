@@ -18,7 +18,9 @@ export const normaliser = (s) =>
 const cleTicket = (t) => [t.date, t.caisse || normaliser(t.magasin), t.total].join('|')
 const cleLu = (t, l) => `${t.enseigne}|${normaliser(l.lu)}`
 
-export const dejaImporte = async (t) => (await db.tickets.where('cle').equals(cleTicket(t)).count()) > 0
+// Sans la caisse ni le magasin, parfois mal lus sur une photo.
+export const dejaImporte = async (t) =>
+  (await db.tickets.filter((x) => x.date === t.date && x.total === t.total && x.nbArticles === t.nbArticles).count()) > 0
 
 // Prépare un ticket lu : garde le texte de l'OCR et propose le nom déjà connu.
 export async function nommer(t) {

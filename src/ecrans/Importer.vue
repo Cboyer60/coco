@@ -11,7 +11,20 @@ const etat = ref('')
 const messages = ref([])
 let numero = 0
 
-async function importer(evenement) {
+// Le contrôle dit si la lecture est juste : sinon, on relit avec un autre réglage et on garde la moins fausse.
+async function lire(reglages, lirePages, abandonner = () => false) {
+  let meilleur
+  for (const [essai, reglage] of reglages.entries()) {
+    const ticket = lireTicket(await lirePages(reglage, essai ? ', nouvelle lecture' : ''))
+    const { ok, ecart } = controler(ticket)
+    const faute = ok ? -1 : ticket.enseigne && ticket.total !== null ? Math.abs(ecart) : Infinity
+    if (!meilleur || faute < meilleur.faute) meilleur = { ticket, faute }
+    if (ok || abandonner(ticket)) break
+  }
+  return meilleur.ticket
+}
+
+async function importer(evenement, enPhoto) {
   const fichiers = [...evenement.target.files]
   evenement.target.value = '' // permet de rechoisir le même fichier
   if (!fichiers.length) return
@@ -20,24 +33,25 @@ async function importer(evenement) {
   let pdf
   try {
     pdf = await import('../lecture/pdf.js')
-    for (const [i, f] of fichiers.entries()) {
+    const photo = enPhoto && await import('../lecture/photo.js')
+    // Un PDF est un ticket ; plusieurs photos choisies ensemble sont les morceaux d'un seul ticket.
+    const tickets = enPhoto
+      ? [['Photo', () => lire(photo.REGLAGES, (r, suite) => photo.lirePhotos(fichiers, r, (p, n) => {
+          etat.value = `Photo ${p} sur ${n}${suite}`
+        }))]]
+      : fichiers.map((f, i) => [f.name, () => lire(pdf.LARGEURS, (l, suite) => pdf.lirePdf(f, l, (p, n) => {
+          etat.value = `Ticket ${i + 1} sur ${fichiers.length}, page ${p} sur ${n}${suite}`
+        }), (t) => !t.enseigne)])
+    for (const [nom, lireUn] of tickets) {
       try {
-        let ticket
-        // Le total dit si la lecture est juste : sinon, on relit à une autre taille.
-        for (const [essai, largeur] of pdf.LARGEURS.entries()) {
-          const lu = lireTicket(await pdf.lirePdf(f, largeur, (p, n) => {
-            etat.value = `Ticket ${i + 1} sur ${fichiers.length}, page ${p} sur ${n}${essai ? ', nouvelle lecture' : ''}`
-          }))
-          const bon = controler(lu).ok
-          if (!ticket || bon) ticket = lu
-          if (bon || !lu.enseigne) break
-        }
-        if (await dejaImporte(ticket)) messages.value.push(`${f.name} : déjà enregistré.`)
-        else if (!ticket.enseigne || !ticket.lignes.length) messages.value.push(`${f.name} : ticket Leclerc non reconnu.`)
-        else aControler.value.push({ cle: ++numero, ticket: await nommer(ticket) })
+        const ticket = await lireUn()
+        if (await dejaImporte(ticket)) messages.value.push(`${nom} : déjà enregistré.`)
+        else if (!ticket.enseigne || !ticket.lignes.length) {
+          messages.value.push(`${nom} : ticket Leclerc non reconnu.${enPhoto ? ' Reprends la photo à plat, bien éclairée, avec le haut du ticket visible.' : ''}`)
+        } else aControler.value.push({ cle: ++numero, ticket: await nommer(ticket) })
       } catch (e) {
         console.error(e)
-        messages.value.push(`${f.name} : lecture impossible.`)
+        messages.value.push(`${nom} : lecture impossible.`)
       }
     }
   } catch (e) {
@@ -63,16 +77,25 @@ onBeforeUnmount(() => removeEventListener('beforeunload', prevenir))
 <template>
   <section>
     <h1>Tickets</h1>
-    <label class="bouton principal" :class="{ inactif: etat }">
-      Choisir des tickets PDF
-      <input type="file" accept="application/pdf,.pdf" multiple class="cache" :disabled="!!etat" @change="importer" />
-    </label>
+    <div class="actions gauche">
+      <label class="bouton principal" :class="{ inactif: etat }">
+        Choisir des tickets PDF
+        <input type="file" accept="application/pdf,.pdf" multiple class="cache" :disabled="!!etat" @change="importer($event, false)" />
+      </label>
+      <label class="bouton" :class="{ inactif: etat }">
+        Photographier un ticket
+        <input type="file" accept="image/jpeg,image/png" multiple class="cache" :disabled="!!etat" @change="importer($event, true)" />
+      </label>
+    </div>
     <p role="status" class="etat">{{ etat }}</p>
     <ul v-if="messages.length" class="messages">
       <li v-for="m in messages" :key="m">{{ m }}</li>
     </ul>
     <p v-if="!aControler.length && !etat" class="discret">
-      Les tickets Leclerc sont lus sur cet appareil. Rien n'est envoyé, et le PDF n'est pas gardé.
+      Les tickets Leclerc sont lus sur cet appareil. Rien n'est envoyé, et ni le PDF ni la photo ne sont gardés.
+    </p>
+    <p v-if="!aControler.length && !etat" class="discret">
+      En photo : ticket à plat sur un fond sombre, sans ombre, cadré de près. Ticket long : plusieurs photos de haut en bas, sans répéter de ligne.
     </p>
     <template v-if="aControler.length">
       <p class="discret">{{ aControler.length }} à contrôler</p>

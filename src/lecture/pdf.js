@@ -7,7 +7,7 @@ GlobalWorkerOptions.workerSrc = workerPdf
 export const LARGEURS = [1786, 1488, 1637]
 
 let ocr = null
-const ouvrirOcr = () => {
+export const ouvrirOcr = () => {
   const dossier = new URL('ocr/', document.baseURI).href
   ocr ??= createWorker('fra', 1, {
     workerPath: `${dossier}worker.min.js`,

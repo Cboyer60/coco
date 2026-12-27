@@ -1,6 +1,6 @@
 # Mes tickets
 
-Application web (Vue, PWA) qui lit des tickets Leclerc en PDF sur l'appareil, sans IA ni serveur.
+Application web (Vue, PWA) qui lit des tickets Leclerc, en PDF ou en photo, sur l'appareil, sans IA ni serveur.
 
 ```bash
 npm install

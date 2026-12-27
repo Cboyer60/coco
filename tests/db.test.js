@@ -21,10 +21,10 @@ it('refuse un ticket faux, sans rien écrire', async () => {
   expect(await db.produits.count()).toBe(0)
 })
 
-it('refuse deux fois le même ticket, même si le magasin est renommé', async () => {
+it('refuse deux fois le même ticket, même si le magasin ou la caisse sont mal lus', async () => {
   const t = ticket('2026-01-01', 'A', ['X', 100])
   await importer(t)
-  expect(await dejaImporte({ ...t, magasin: 'B' })).toBe(true)
+  expect(await dejaImporte({ ...t, magasin: 'B', caisse: '' })).toBe(true)
   await expect(importer({ ...t, magasin: 'B' })).rejects.toThrow('déjà')
   expect(await db.lignes.count()).toBe(1)
 })

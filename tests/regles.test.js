@@ -50,6 +50,11 @@ CB 1234                   20.78`)
     const t = lire('SAUCE 30G\n3 X 0.60€    1.80: 1\nFROMAGE 125G   1:25\nTotal 4 articles 3.05')
     expect(controler(t).ok).toBe(true)
   })
+  it('ignore les signes parasites d’une photo', () => {
+    const t = lire('; « SAUCE 30G 2.00\n‘ * PAIN 1.00\n? Total 2 articles 3.00')
+    expect(t.lignes.map((l) => l.texte)).toEqual(['SAUCE 30G', 'PAIN'])
+    expect(controler(t).ok).toBe(true)
+  })
   it('retire la ligne répétée au saut de page', () => {
     const t = lire('A 1.00\nSOUPE 1.30', 'SOUPE 1.30\nB 2.00\nTotal 3 articles 4.30')
     expect(t.lignes.map((l) => l.texte)).toEqual(['A', 'SOUPE', 'B'])

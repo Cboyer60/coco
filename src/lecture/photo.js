@@ -1,0 +1,156 @@
+import { ouvrirOcr } from './pdf.js'
+
+// Un essai par réglage, comme pour les PDF. Le recadrage peut se tromper de papier : un essai s'en passe.
+export const REGLAGES = [{ largeur: 1786, recadrer: true }, { largeur: 1488, recadrer: true }, { largeur: 1637, recadrer: true }, { largeur: 1786, recadrer: false }]
+const HAUTEUR_MAX = 6000 // un canvas de plus de 16 Mpx échoue sur iPhone
+
+function dessiner(source, zone, largeur, hauteur, angle = 0) {
+  const canvas = document.createElement('canvas')
+  canvas.width = largeur
+  canvas.height = hauteur
+  const c = canvas.getContext('2d', { willReadFrequently: true })
+  c.fillStyle = '#fff'
+  c.fillRect(0, 0, largeur, hauteur)
+  c.imageSmoothingQuality = 'high'
+  c.translate(largeur / 2, hauteur / 2)
+  c.rotate(angle)
+  c.drawImage(source, zone.x, zone.y, zone.l, zone.h, -largeur / 2, -hauteur / 2, largeur, hauteur)
+  return canvas
+}
+
+const liberer = (canvas) => { canvas.width = canvas.height = 0 } // Safari libère mal la mémoire des canvas
+
+function gris(canvas) {
+  const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height)
+  const g = new Uint8Array(data.length / 4)
+  for (let i = 0, j = 0; i < g.length; i++, j += 4) g[i] = (data[j] * 77 + data[j + 1] * 150 + data[j + 2] * 29) >> 8
+  return g
+}
+
+// Plus grande zone claire de l'image, en fractions de l'image. null si rien ne ressort.
+export function trouverPapier(g, l, h) {
+  // Seuil d'Otsu : sépare au mieux le clair du sombre.
+  const histo = new Array(256).fill(0)
+  for (const v of g) histo[v]++
+  const somme = histo.reduce((s, n, v) => s + n * v, 0)
+  let seuil = 0
+  let meilleur = 0
+  let contraste = 0
+  for (let v = 0, n = 0, s = 0; v < 255; v++) {
+    n += histo[v]
+    s += v * histo[v]
+    if (!n || n === g.length) continue
+    const ecart = (somme - s) / (g.length - n) - s / n
+    const note = n * (g.length - n) * ecart ** 2
+    if (note > meilleur) [meilleur, seuil, contraste] = [note, v, ecart]
+  }
+  if (contraste < 50) return null
+  const vu = new Uint8Array(g.length)
+  let zone = null
+  for (let d = 0; d < g.length; d++) {
+    if (vu[d] || g[d] <= seuil) continue
+    const z = { x0: l, x1: 0, y0: h, y1: 0, n: 0 }
+    const pile = [d]
+    vu[d] = 1
+    while (pile.length) {
+      const i = pile.pop()
+      const x = i % l
+      const y = (i - x) / l
+      z.n++
+      z.x0 = Math.min(z.x0, x); z.x1 = Math.max(z.x1, x + 1)
+      z.y0 = Math.min(z.y0, y); z.y1 = Math.max(z.y1, y + 1)
+      for (const [ok, k] of [[x > 0, i - 1], [x < l - 1, i + 1], [y > 0, i - l], [y < h - 1, i + l]]) {
+        if (ok && !vu[k] && g[k] > seuil) { vu[k] = 1; pile.push(k) }
+      }
+    }
+    if (!zone || z.n > zone.n) zone = z
+  }
+  if (!zone || zone.n < g.length * 0.08) return null
+  return { x: zone.x0 / l, y: zone.y0 / h, l: (zone.x1 - zone.x0) / l, h: (zone.y1 - zone.y0) / h }
+}
+
+// Moyenne autour de chaque pixel, dans un carré de rayon r.
+function moyenne(g, l, h, r) {
+  const s = new Uint32Array((l + 1) * (h + 1))
+  for (let y = 0; y < h; y++) {
+    for (let x = 0, rang = 0; x < l; x++) {
+      rang += g[y * l + x]
+      s[(y + 1) * (l + 1) + x + 1] = s[y * (l + 1) + x + 1] + rang
+    }
+  }
+  const m = new Float32Array(g.length)
+  for (let y = 0; y < h; y++) {
+    const a = Math.max(0, y - r) * (l + 1)
+    const b = Math.min(h, y + r + 1) * (l + 1)
+    const haut = (b - a) / (l + 1)
+    for (let x = 0; x < l; x++) {
+      const c = Math.max(0, x - r)
+      const d = Math.min(l, x + r + 1)
+      m[y * l + x] = (s[b + d] - s[a + d] - s[b + c] + s[a + c]) / (haut * (d - c))
+    }
+  }
+  return m
+}
+
+// Inclinaison des lignes de texte, en radians : c'est l'angle où l'encre se regroupe le mieux en lignes.
+export function inclinaison(points, h) {
+  let angle = 0
+  let meilleur = -1
+  for (let d = -8; d <= 8; d += 0.25) {
+    const pente = Math.tan((d * Math.PI) / 180)
+    const rangs = new Uint32Array(h * 2)
+    for (const [x, y] of points) {
+      const j = Math.round(y - x * pente + h / 2)
+      if (j >= 0 && j < rangs.length) rangs[j]++
+    }
+    const note = rangs.reduce((s, n) => s + n * n, 0)
+    if (note > meilleur) [meilleur, angle] = [note, (d * Math.PI) / 180]
+  }
+  return angle
+}
+
+function preparer(image, { largeur, recadrer }) {
+  const zone = { x: 0, y: 0, l: image.width, h: image.height }
+  if (recadrer) {
+    const l = 300
+    const h = Math.round((l * image.height) / image.width)
+    const petit = dessiner(image, zone, l, h)
+    const p = trouverPapier(gris(petit), l, h)
+    liberer(petit)
+    if (p) Object.assign(zone, { x: p.x * image.width, y: p.y * image.height, l: p.l * image.width, h: p.h * image.height })
+  }
+  const l = Math.round(Math.min(largeur, (HAUTEUR_MAX * zone.l) / zone.h))
+  const h = Math.round((l * zone.h) / zone.l)
+  const canvas = dessiner(image, zone, l, h)
+  const g = gris(canvas)
+  const net = moyenne(g, l, h, 1)
+  const fond = moyenne(g, l, h, 25)
+  const c = canvas.getContext('2d')
+  const sortie = c.createImageData(l, h)
+  const encre = []
+  for (let i = 0, j = 0; i < g.length; i++, j += 4) {
+    const v = net[i] / (fond[i] || 1) // efface les ombres : seul compte l'écart avec le papier voisin
+    sortie.data[j] = sortie.data[j + 1] = sortie.data[j + 2] = ((v - 0.6) / 0.3) * 255
+    sortie.data[j + 3] = 255
+    if (v < 0.8 && i % 7 === 0) encre.push([i % l, Math.floor(i / l)])
+  }
+  c.putImageData(sortie, 0, 0)
+  const droit = dessiner(canvas, { x: 0, y: 0, l, h }, l, h, -inclinaison(encre, h))
+  liberer(canvas)
+  return droit
+}
+
+// Même contrat que lirePdf : une photo par morceau du ticket, de haut en bas.
+export async function lirePhotos(fichiers, reglage, progression = () => {}) {
+  const w = await ouvrirOcr()
+  const textes = []
+  for (const [i, f] of fichiers.entries()) {
+    progression(i + 1, fichiers.length)
+    const image = await createImageBitmap(f)
+    const canvas = preparer(image, reglage)
+    image.close()
+    textes.push((await w.recognize(canvas)).data.text)
+    liberer(canvas)
+  }
+  return textes
+}

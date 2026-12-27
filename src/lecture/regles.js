@@ -3,13 +3,13 @@ const PRIX = String.raw`(-?\s?\d+[.,:]\s?\d{2})\d?` // un code TVA est parfois c
 const FIN = String.raw`\s*[.,:;]?(?:\s+\S{1,2})?\s*[.,:;]?$` // code TVA séparé, facultatif
 const ARTICLE = new RegExp(`^(.*?\\S)\\s+${PRIX}${FIN}`)
 const QUANTITE = new RegExp(`^(\\d+)\\s*[xX]\\s*${PRIX}\\s*[€eE]?\\s+${PRIX}${FIN}`)
-const TOTAL = new RegExp(`^Tota\\S\\s+(\\d+)\\s+articles?\\s+${PRIX}`, 'i')
+const TOTAL = new RegExp(`^(?:\\S{1,2}\\s+)?Tota\\S\\s+(\\d+)\\s+articles?\\s+${PRIX}`, 'i')
 // Si le total est illisible, on s'arrête quand même avant la partie paiement.
 const PAIEMENT = /^(CB\b|CARTE\b|Bon d.achat|Bon imm[ée]diat|Reste [àa] payer|ESPECES\b|CHEQUE|TICKET RESTAURANT|DEBIT\b|MONTANT)/i
 const MOIS = ['jan', 'fev', 'mar', 'avr', 'mai', 'juin', 'juil', 'aou', 'sep', 'oct', 'nov', 'dec']
 
 const cents = (s) => Math.round(Number(s.replace(/\s/g, '').replace(/[,:]/, '.')) * 100)
-const nettoyer = (s) => s.replace(/^\s*[x*«»]\s+/, '').replace(/\s{2,}/g, ' ').trim()
+const nettoyer = (s) => s.replace(/^\s*x\s+/, '').replace(/^[^\p{L}\d]+/u, '').replace(/\s{2,}/g, ' ').trim()
 const cle = (s) => s.toUpperCase().replace(/[^A-Z0-9]/g, '')
 const sansAccent = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 
