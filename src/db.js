@@ -85,14 +85,15 @@ export async function produitsAvecAchats() {
 // Deux prix sur un même ticket : article au poids (steaks…), la comparaison n'a pas de sens.
 const auPoids = ({ achats }) => achats.some((a) => achats.some((b) => a.ticketId === b.ticketId && a.prix !== b.prix))
 
-// Écart avec l'achat précédent : dans le même magasin si possible, sinon ailleurs.
+// Dernier vrai changement de prix dans un même magasin, même si le produit a été racheté au même prix depuis.
 export function ecartPrix({ achats }) {
   if (auPoids({ achats })) return null
-  const dernier = achats[0]
-  const avant = achats.filter((a) => a.ticketId !== dernier.ticketId)
-  const precedent = avant.find((a) => a.magasin === dernier.magasin) ?? avant[0]
-  if (!precedent) return null
-  return { dernier, precedent, ecart: dernier.prix - precedent.prix, autreMagasin: precedent.magasin !== dernier.magasin }
+  const changements = [...new Set(achats.map((a) => a.magasin))].flatMap((magasin) => {
+    const ici = achats.filter((a) => a.magasin === magasin) // du plus récent au plus ancien
+    const i = ici.findIndex((a) => a.prix !== ici[0].prix)
+    return i < 0 ? [] : [{ dernier: ici[i - 1], precedent: ici[i], ecart: ici[0].prix - ici[i].prix }]
+  })
+  return changements.sort((a, b) => b.dernier.date.localeCompare(a.dernier.date))[0] ?? null
 }
 
 // Prix vu en rayon, sans achat. Rangés sur le produit ; un seul par magasin et par jour, le dernier remplace.
@@ -130,9 +131,9 @@ export function parMagasin(produit) {
 
 // Une hausse ou une baisse se mesure dans un même magasin. Entre deux magasins, c'est un écart, pas une évolution.
 export function mouvements(produits) {
-  const changes = produits.map((produit) => ({ produit, ...ecartPrix(produit) })).filter((m) => m.ecart && !m.autreMagasin)
+  const changes = produits.map((produit) => ({ produit, ...ecartPrix(produit) })).filter((m) => m.ecart)
   const part = (m) => Math.abs(m.ecart) / m.precedent.prix
-  const tries = changes.sort((a, b) => part(b) - part(a))
+  const tries = changes.sort((a, b) => b.dernier.date.localeCompare(a.dernier.date) || part(b) - part(a))
   const ecarts = produits
     .filter((p) => !auPoids(p))
     .map((produit) => ({ produit, magasins: parMagasin(produit) }))

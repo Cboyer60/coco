@@ -11,6 +11,8 @@ it('prend le rayon choisi, puis celui du ticket, puis le devine', () => {
 it.each([
   ['SCE POULET CURRY', 'Épicerie salée'],
   ['VIANDE HACHEE SURG. 400G', 'Surgelés'],
+  ['BOULETTES DE BOEUF 30X30G', 'Surgelés'],
+  ['PAP TOIL.HUMIDE 38P', 'Hygiène et beauté'],
   ['VINAIGRETTE', 'Épicerie salée'],
   ['PATE A TARTINER', 'Épicerie sucrée'],
   ['PATE BRISEE FRAICHE T.BLC', 'Crèmerie et frais'],

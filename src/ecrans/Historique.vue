@@ -36,16 +36,17 @@ const toutVoir = ref(false)
 const visibles = computed(() => bouge.value[vue.value].slice(0, toutVoir.value ? undefined : COURT))
 const detail = ref(null) // produit dont l'historique est ouvert dans « Ce qui a bougé »
 const VIDES = {
-  hausses: 'Aucune hausse. Il faut avoir acheté un produit deux fois dans le même magasin.',
-  baisses: 'Aucune baisse. Il faut avoir acheté un produit deux fois dans le même magasin.',
+  hausses: 'Aucune hausse. Il faut avoir acheté un produit à deux prix différents dans le même magasin.',
+  baisses: 'Aucune baisse. Il faut avoir acheté un produit à deux prix différents dans le même magasin.',
   ecarts: 'Aucun écart. Il faut connaître le prix d\'un produit dans deux magasins.',
 }
 const trouves = computed(() => produits.value.filter((p) => normaliser(p.nom).includes(normaliser(recherche.value))))
 const groupes = computed(() => parRayon(trouves.value))
 const deplie = (r) => !!recherche.value || rayonOuvert.value === r
 const evolution = (p) => {
-  const { ecart, autreMagasin } = ecartPrix(p) ?? {}
-  return ecart && !autreMagasin ? { hausse: ecart > 0, texte: `${ecart > 0 ? '▲ +' : '▼ −'}${euros(Math.abs(ecart))} €` } : null
+  const c = ecartPrix(p)
+  if (c?.dernier.magasin !== p.achats[0].magasin) return null // le prix affiché vient d'un autre magasin
+  return { hausse: c.ecart > 0, texte: `${c.ecart > 0 ? '▲ +' : '▼ −'}${euros(Math.abs(c.ecart))} €` }
 }
 const pourcent = (m) => `${m.ecart > 0 ? '+' : '−'}${(Math.abs(m.ecart / m.precedent.prix) * 100).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} %`
 const scanne = computed(() => code.value && produits.value.find((p) => p.code === code.value))

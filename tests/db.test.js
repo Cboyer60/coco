@@ -47,7 +47,7 @@ it('compare dans le même magasin avant un autre', async () => {
   await importer(ticket('2026-01-09', 'A', ['X', 110]))
   expect(mouvements(await produitsAvecAchats()).hausses).toMatchObject([{ ecart: 10 }])
   await importer(ticket('2026-01-10', 'C', ['X', 120]))
-  expect(mouvements(await produitsAvecAchats()).hausses).toEqual([]) // autre magasin : un écart, pas une hausse
+  expect(mouvements(await produitsAvecAchats()).hausses).toMatchObject([{ ecart: 10, dernier: { magasin: 'A' } }]) // C est un autre magasin, pas une hausse
 })
 
 it('ignore les articles au poids et les remises', async () => {
@@ -163,4 +163,13 @@ it('sépare hausses, baisses et écarts entre magasins', async () => {
   expect(m.hausses.map((x) => [x.produit.nom, x.ecart])).toEqual([['MONTE', 10]])
   expect(m.baisses.map((x) => [x.produit.nom, x.ecart])).toEqual([['BAISSE', -50]])
   expect(m.ecarts.map((x) => [x.produit.nom, x.ecart, x.magasins.map((y) => y.magasin)])).toEqual([['STABLE', 10, ['B', 'A']]])
+})
+
+it('garde le dernier changement après un rachat au même prix', async () => {
+  await importer(ticket('2026-01-01', 'A', ['X', 149]))
+  await importer(ticket('2026-01-15', 'A', ['X', 139]))
+  await importer(ticket('2026-01-22', 'A', ['X', 139]))
+  expect(mouvements(await produitsAvecAchats()).baisses).toMatchObject([
+    { ecart: -10, precedent: { date: '2026-01-01' }, dernier: { date: '2026-01-15' } },
+  ])
 })
