@@ -82,10 +82,12 @@ export async function produitsAvecAchats() {
     .sort((a, b) => a.nom.localeCompare(b.nom, 'fr'))
 }
 
+// Deux prix sur un même ticket : article au poids (steaks…), la comparaison n'a pas de sens.
+const auPoids = ({ achats }) => achats.some((a) => achats.some((b) => a.ticketId === b.ticketId && a.prix !== b.prix))
+
 // Écart avec l'achat précédent : dans le même magasin si possible, sinon ailleurs.
 export function ecartPrix({ achats }) {
-  // Deux prix sur un même ticket : article au poids (steaks…), la comparaison n'a pas de sens.
-  if (achats.some((a) => achats.some((b) => a.ticketId === b.ticketId && a.prix !== b.prix))) return null
+  if (auPoids({ achats })) return null
   const dernier = achats[0]
   const avant = achats.filter((a) => a.ticketId !== dernier.ticketId)
   const precedent = avant.find((a) => a.magasin === dernier.magasin) ?? avant[0]
@@ -119,11 +121,26 @@ export function meilleurPrix(prix, aujourdhui = new Date()) {
   return { achat, recent: recents.length > 0 }
 }
 
-export const hausses = (produits) =>
-  produits
-    .map((produit) => ({ produit, ...ecartPrix(produit) }))
-    .filter((h) => h.ecart > 0)
-    .sort((a, b) => a.autreMagasin - b.autreMagasin || b.ecart / b.precedent.prix - a.ecart / a.precedent.prix)
+// Dernier prix connu dans chaque magasin, du moins cher au plus cher.
+export function parMagasin(produit) {
+  const derniers = new Map()
+  for (const x of tousLesPrix(produit)) if (!derniers.has(x.magasin)) derniers.set(x.magasin, x)
+  return [...derniers.values()].sort((a, b) => a.prix - b.prix)
+}
+
+// Une hausse ou une baisse se mesure dans un même magasin. Entre deux magasins, c'est un écart, pas une évolution.
+export function mouvements(produits) {
+  const changes = produits.map((produit) => ({ produit, ...ecartPrix(produit) })).filter((m) => m.ecart && !m.autreMagasin)
+  const part = (m) => Math.abs(m.ecart) / m.precedent.prix
+  const tries = changes.sort((a, b) => part(b) - part(a))
+  const ecarts = produits
+    .filter((p) => !auPoids(p))
+    .map((produit) => ({ produit, magasins: parMagasin(produit) }))
+    .map((m) => ({ ...m, ecart: m.magasins.at(-1).prix - m.magasins[0].prix }))
+    .filter((m) => m.ecart > 0)
+    .sort((a, b) => b.ecart - a.ecart)
+  return { hausses: tries.filter((m) => m.ecart > 0), baisses: tries.filter((m) => m.ecart < 0), ecarts }
+}
 
 export const renommer = (id, nom) => db.produits.update(id, { nom: nom.trim(), cle: normaliser(nom) })
 

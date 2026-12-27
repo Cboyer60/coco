@@ -14,6 +14,7 @@ const enregistres = ref([]) // enregistrés sans contrôle, encore annulables
 const dossier = ref(null)
 const avecDossier = 'showDirectoryPicker' in window // Chrome, pas Safari ni Firefox
 const info = ref('')
+const dejaLa = ref([]) // tickets déjà enregistrés : une information, pas une erreur
 const etat = ref('')
 const avancement = ref(0) // part lue de tous les tickets choisis, de 0 à 1
 const version = __VERSION__
@@ -50,6 +51,7 @@ function choisir(evenement, enPhoto) {
 function vider() {
   messages.value = []
   enregistres.value = []
+  dejaLa.value = []
   info.value = ''
 }
 
@@ -59,11 +61,11 @@ async function synchroniser(changer) {
   try {
     if (changer || !dossier.value) dossier.value = await choisirDossier()
     if (!(await autoriser(dossier.value))) {
-      messages.value.push("L'accès au dossier est refusé. Touche à nouveau Synchroniser pour l'autoriser.")
+      messages.value.push("L'accès au dossier est refusé. Touche à nouveau « Chercher les nouveaux tickets » pour l'autoriser.")
       return
     }
     const fichiers = await nouveauxPdf(dossier.value)
-    if (!fichiers.length) info.value = `Aucun nouveau ticket dans « ${dossier.value.name} ».`
+    if (!fichiers.length) info.value = `Aucun nouveau ticket dans « ${dossier.value.name} ». Pour relire un ticket supprimé, utilise « Choisir des tickets PDF ».`
     await marquerLus(await importer(fichiers, false))
   } catch (e) {
     if (e.name === 'AbortError') return // choix du dossier annulé
@@ -107,7 +109,7 @@ async function importer(fichiers, enPhoto) {
       try {
         const ticket = await lireUn()
         if (await dejaImporte(ticket)) {
-          messages.value.push(`${nom} : déjà enregistré.`)
+          dejaLa.value.push(`${nom} : déjà enregistré.`)
           faits.push(fichiers[i])
         } else if (!ticket.enseigne || !ticket.lignes.length) {
           messages.value.push(`${nom} : ticket Leclerc non reconnu.${enPhoto ? ' Reprends la photo à plat, bien éclairée, avec le haut du ticket visible.' : ''}`)
@@ -177,8 +179,12 @@ onBeforeUnmount(() => {
 <template>
   <section>
     <h1>Tickets <small class="discret">v{{ version }} bêta</small></h1>
-    <div class="actions gauche">
-      <label class="bouton principal" :class="{ inactif: etat }">
+    <div class="entrees">
+      <template v-if="dossier">
+        <button class="principal" :disabled="!!etat || aControler.length > 0" @click="synchroniser(false)">Chercher les nouveaux tickets</button>
+        <p class="discret">Dossier « {{ dossier.name }} » <button class="lien" :disabled="!!etat || aControler.length > 0" @click="synchroniser(true)">Changer de dossier</button></p>
+      </template>
+      <label class="bouton" :class="{ principal: !dossier, inactif: etat }">
         Choisir des tickets PDF
         <input type="file" accept="application/pdf,.pdf" multiple class="cache" :disabled="!!etat" @change="choisir($event, false)" />
       </label>
@@ -186,17 +192,17 @@ onBeforeUnmount(() => {
         Photographier un ticket
         <input type="file" accept="image/jpeg,image/png" multiple class="cache" :disabled="!!etat" @change="choisir($event, true)" />
       </label>
-    </div>
-    <div v-if="avecDossier" class="actions gauche">
-      <button :disabled="!!etat || aControler.length > 0" @click="synchroniser(false)">{{ dossier ? `Synchroniser « ${dossier.name} »` : 'Synchroniser un dossier' }}</button>
-      <button v-if="dossier" :disabled="!!etat || aControler.length > 0" @click="synchroniser(true)">Changer de dossier</button>
+      <button v-if="avecDossier && !dossier" :disabled="!!etat || aControler.length > 0" @click="synchroniser(false)">Choisir un dossier à synchroniser</button>
     </div>
     <p role="status" class="etat">{{ etat || info }}</p>
     <p v-if="etat" class="avancement">
       <progress :value="avancement" aria-label="Lecture des tickets"></progress> {{ Math.round(avancement * 100) }} %
     </p>
-    <ul v-if="messages.length" class="messages">
+    <ul v-if="messages.length" class="messages" role="alert">
       <li v-for="m in messages" :key="m">{{ m }}</li>
+    </ul>
+    <ul v-if="dejaLa.length" class="discret" role="status">
+      <li v-for="m in dejaLa" :key="m">{{ m }}</li>
     </ul>
     <ul v-if="enregistres.length" class="enregistres" role="status">
       <li v-for="x in enregistres" :key="x.id">
@@ -206,12 +212,13 @@ onBeforeUnmount(() => {
         <button :aria-label="`Annuler l'enregistrement du ticket ${x.ticket.magasin} du ${jour(x.ticket.date)}`" @click="annuler(x)">Annuler</button>
       </li>
     </ul>
-    <p v-if="!aControler.length && !etat" class="discret">
-      Les tickets Leclerc sont lus sur cet appareil. Rien n'est envoyé, et ni le PDF ni la photo ne sont gardés.
-    </p>
-    <p v-if="!aControler.length && !etat" class="discret">
-      En photo : ticket à plat sur un fond sombre, sans ombre, cadré de près. Ticket long : plusieurs photos de haut en bas, sans répéter de ligne.
-    </p>
+    <div v-if="!aControler.length && !etat" class="discret">
+      <p>Le plus simple : ouvre le ticket PDF, touche Partager, puis Tickets. Tout est lu et gardé sur ce téléphone.</p>
+      <details>
+        <summary>Réussir la photo</summary>
+        Ticket à plat sur un fond sombre, sans ombre, cadré de près. Ticket long : plusieurs photos de haut en bas, sans répéter de ligne.
+      </details>
+    </div>
     <template v-if="aControler.length">
       <p class="discret">{{ aControler.length }} à contrôler</p>
       <Controle v-for="x in aControler.slice(0, 1)" :key="x.cle" :ticket="x.ticket"

@@ -1,10 +1,12 @@
 <script setup>
 import { onMounted, ref } from 'vue'
 import { euros, jour } from '../controle.js'
+import { oublierLus } from '../dossier.js'
 import { db, exporter, restaurer, supprimerTicket } from '../db.js'
 
 const tickets = ref([])
 const message = ref('')
+const derniere = ref(localStorage.getItem('sauvegarde')) // date de la dernière demande
 const charger = async () => (tickets.value = await db.tickets.orderBy('date').reverse().toArray())
 onMounted(charger)
 
@@ -15,14 +17,18 @@ async function sauvegarder() {
   a.download = `mes-tickets-${new Date().toLocaleDateString('sv')}.json`
   a.click()
   setTimeout(() => URL.revokeObjectURL(url), 60_000)
+  derniere.value = new Date().toLocaleDateString('sv')
+  localStorage.setItem('sauvegarde', derniere.value)
+  message.value = 'Sauvegarde lancée. Vérifie-la dans Téléchargements, puis copie-la ailleurs (Drive, mail).'
 }
 async function choisir(e) {
   const f = e.target.files[0]
   e.target.value = ''
-  if (!f || !confirm('Remplacer toutes les données de cet appareil par celles de la sauvegarde ?')) return
+  if (!f || !confirm(`Remplacer les tickets de cet appareil (${tickets.value.length}), les prix et la liste par la sauvegarde ? Cette action ne peut pas être annulée.`)) return
   try {
     await restaurer(await f.text())
     message.value = 'Sauvegarde restaurée.'
+    await oublierLus().catch(console.error)
   } catch (err) {
     console.error(err)
     message.value = "Ce fichier n'est pas une sauvegarde valide. Tes données n'ont pas changé."
@@ -40,7 +46,9 @@ async function supprimer(t) {
   <section>
     <h1>Données</h1>
     <p>Tout est sur cet appareil, et le navigateur peut l'effacer. Garde une sauvegarde ailleurs.</p>
-    <div class="actions gauche">
+    <p v-if="derniere" class="discret">Dernière sauvegarde demandée le {{ jour(derniere) }}.</p>
+    <p v-else-if="tickets.length" class="verdict faux">Aucune sauvegarde pour l'instant.</p>
+    <div class="entrees">
       <button class="principal" @click="sauvegarder">Télécharger une sauvegarde</button>
       <label class="bouton">Restaurer une sauvegarde
         <input type="file" accept="application/json,.json" class="cache" @change="choisir" />

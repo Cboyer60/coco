@@ -30,4 +30,7 @@ export async function nouveauxPdf(acces) {
   return fichiers.sort((a, b) => a.name.localeCompare(b.name))
 }
 
+// Après une restauration, tout le dossier est à relire ; les doublons sont écartés à l'import.
+export const oublierLus = () => db.lus.clear()
+
 export const marquerLus = (fichiers) => db.lus.bulkPut(fichiers.map((f) => ({ cle: cleFichier(f) })))

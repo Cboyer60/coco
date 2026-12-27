@@ -28,6 +28,12 @@ function entier(objet, champ, evenement) {
   objet[champ] = Number.isInteger(n) && n > 0 ? n : null
   evenement.target.value = objet[champ] ?? ''
 }
+function ignorer() {
+  if (confirm('Ignorer ce ticket ? Tes corrections seront perdues.')) emit('abandon')
+}
+function retirer(i) {
+  if (!t.lignes[i].texte || confirm(`Retirer « ${t.lignes[i].texte} » ?`)) t.lignes.splice(i, 1)
+}
 async function enregistrer() {
   erreur.value = ''
   occupe.value = true
@@ -71,7 +77,7 @@ async function enregistrer() {
         <span aria-hidden="true">×</span>
         <input :value="euros(l.prix)" inputmode="decimal" class="nombre" :aria-label="`Prix unitaire, ${l.texte}`" @change="prix(l, 'prix', $event)" />
         <span class="nombre montant">{{ euros(l.quantite * l.prix) }}</span>
-        <button type="button" class="retirer" :aria-label="`Retirer ${l.texte}`" @click="t.lignes.splice(i, 1)">×</button>
+        <button type="button" class="retirer" :aria-label="`Retirer ${l.texte}`" @click="retirer(i)">×</button>
       </li>
       </template>
     </ul>
@@ -79,7 +85,7 @@ async function enregistrer() {
 
     <p v-if="erreur" class="verdict faux" role="alert">{{ erreur }}</p>
     <div class="actions">
-      <button type="button" @click="emit('abandon')">Ignorer ce ticket</button>
+      <button type="button" @click="ignorer">Ignorer ce ticket</button>
       <button class="principal" :disabled="!c.ok || occupe">Enregistrer</button>
     </div>
   </form>

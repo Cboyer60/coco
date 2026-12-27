@@ -1,14 +1,15 @@
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import { centimes, euros, jour } from '../controle.js'
-import { classer, ecartPrix, fusionner, hausses, meilleurPrix, normaliser, noterReleve, produitsAvecAchats, relierCode, renommer, retirerReleve, tousLesPrix } from '../db.js'
+import { classer, ecartPrix, fusionner, meilleurPrix, mouvements, normaliser, noterReleve, produitsAvecAchats, relierCode, renommer, tousLesPrix } from '../db.js'
 import { RAYONS, parRayon } from '../rayons.js'
+import PrixProduit from './PrixProduit.vue'
 import Scanner from './Scanner.vue'
 
 const produits = ref([])
 const pret = ref(false)
 const recherche = ref('')
-const filtre = ref('') // rayon affiché seul
+const rayonOuvert = ref('')
 const ouvert = ref(null)
 const cible = ref('')
 const scan = ref(false)
@@ -16,6 +17,8 @@ const code = ref('') // dernier code scanné
 const saisie = ref('') // prix vu en rayon, tel que tapé
 const vu = computed(() => centimes(saisie.value))
 const magasin = ref('')
+const nomCherche = ref('') // produit à relier au code scanné
+const aRelier = computed(() => nomCherche.value.trim() && produits.value.find((p) => normaliser(p.nom) === normaliser(nomCherche.value)))
 const note = ref('') // confirmation après enregistrement
 
 async function charger() {
@@ -24,15 +27,27 @@ async function charger() {
 }
 onMounted(charger)
 
-const enHausse = computed(() => hausses(produits.value))
-const trouves = computed(() => produits.value.filter((p) => normaliser(p.nom).includes(normaliser(recherche.value))))
-const rayons = computed(() => parRayon(produits.value))
-const groupes = computed(() => parRayon(trouves.value).filter(([r]) => !filtre.value || r === filtre.value))
-const evolution = (p) => {
-  const ecart = ecartPrix(p)?.ecart
-  return ecart ? { hausse: ecart > 0, texte: `${ecart > 0 ? '▲ +' : '▼ −'}${euros(Math.abs(ecart))} €` } : null
+const bouge = computed(() => mouvements(produits.value))
+const VUES = { hausses: 'Hausses', baisses: 'Baisses', ecarts: 'Entre magasins' }
+const choix = ref('') // vue choisie ; sinon la première qui a quelque chose à montrer
+const vue = computed(() => choix.value || Object.keys(VUES).find((v) => bouge.value[v].length) || 'hausses')
+const COURT = 5
+const toutVoir = ref(false)
+const visibles = computed(() => bouge.value[vue.value].slice(0, toutVoir.value ? undefined : COURT))
+const detail = ref(null) // produit dont l'historique est ouvert dans « Ce qui a bougé »
+const VIDES = {
+  hausses: 'Aucune hausse. Il faut avoir acheté un produit deux fois dans le même magasin.',
+  baisses: 'Aucune baisse. Il faut avoir acheté un produit deux fois dans le même magasin.',
+  ecarts: 'Aucun écart. Il faut connaître le prix d\'un produit dans deux magasins.',
 }
-const pourcent = (h) => `+${((h.ecart / h.precedent.prix) * 100).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} %`
+const trouves = computed(() => produits.value.filter((p) => normaliser(p.nom).includes(normaliser(recherche.value))))
+const groupes = computed(() => parRayon(trouves.value))
+const deplie = (r) => !!recherche.value || rayonOuvert.value === r
+const evolution = (p) => {
+  const { ecart, autreMagasin } = ecartPrix(p) ?? {}
+  return ecart && !autreMagasin ? { hausse: ecart > 0, texte: `${ecart > 0 ? '▲ +' : '▼ −'}${euros(Math.abs(ecart))} €` } : null
+}
+const pourcent = (m) => `${m.ecart > 0 ? '+' : '−'}${(Math.abs(m.ecart / m.precedent.prix) * 100).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} %`
 const scanne = computed(() => code.value && produits.value.find((p) => p.code === code.value))
 const meilleur = computed(() => scanne.value && meilleurPrix(tousLesPrix(scanne.value)))
 const comparaison = computed(() => {
@@ -60,27 +75,32 @@ async function noter() {
   saisie.value = ''
   await charger()
 }
-async function oublier(p, r) {
-  if (!confirm(`Supprimer le prix ${euros(r.prix)} € vu à ${r.magasin} le ${jour(r.date)} ?`)) return
-  await retirerReleve(p.id, r)
-  await charger()
+const resultat = ref(null)
+function scanner() {
+  scan.value = true
+  code.value = ''
+  ouvert.value = null
+  scrollTo(0, 0) // la caméra et le résultat s'affichent en haut
 }
-function codeLu(c) {
+async function codeLu(c) {
   note.value = ''
   scan.value = false
   code.value = c
   cible.value = ''
   saisie.value = ''
+  nomCherche.value = ''
+  await nextTick()
+  resultat.value?.focus()
 }
 async function relier() {
-  await relierCode(cible.value, code.value)
-  cible.value = ''
+  await relierCode(aRelier.value.id, code.value)
+  nomCherche.value = ''
   await charger()
 }
 
 async function changerRayon(p, e) {
   await classer(p.id, e.target.value)
-  filtre.value = '' // sinon le produit disparaît de l'écran
+  rayonOuvert.value = e.target.value // le produit reste à l'écran
   await charger()
 }
 async function changerNom(p, e) {
@@ -93,6 +113,7 @@ async function reunir(p) {
   if (!autre || !confirm(`Réunir « ${p.nom} » avec « ${autre.nom} » ? Cette action ne peut pas être annulée.`)) return
   await fusionner(p.id, autre.id)
   ouvert.value = autre.id
+  rayonOuvert.value = autre.rayon
   cible.value = ''
   await charger()
 }
@@ -103,9 +124,9 @@ async function reunir(p) {
     <h1>Prix</h1>
     <p v-if="pret && !produits.length" class="discret">Aucun ticket enregistré. Commence par l'onglet Tickets.</p>
     <template v-if="produits.length">
-      <button v-if="!scan" class="principal" @click="scan = true; code = ''; ouvert = null">Scanner un code-barres</button>
-      <Scanner v-else @code="codeLu" @fermer="scan = false" />
-      <div v-if="code" class="carte scanne">
+      <button v-if="!scan && !code" class="principal scan" @click="scanner">Scanner un code-barres</button>
+      <Scanner v-if="scan" @code="codeLu" @fermer="scan = false" />
+      <div v-if="code" ref="resultat" class="carte scanne" tabindex="-1" aria-label="Produit scanné">
         <template v-if="scanne">
           <h2>{{ scanne.nom }}</h2>
           <div class="tuiles">
@@ -119,48 +140,60 @@ async function reunir(p) {
             <label>Prix vu en rayon (€) <input v-model="saisie" inputmode="decimal" autocomplete="off" @input="note = ''" /></label>
             <label>Magasin <input v-model="magasin" list="magasins" placeholder="Ex. : Lidl Persan" autocomplete="off" /></label>
             <datalist id="magasins"><option v-for="m in connus" :key="m" :value="m"></option></datalist>
-            <p role="status" class="etat">{{ note || comparaison }}</p>
+            <div v-if="connus.length" class="puces" role="group" aria-label="Magasins récents">
+              <button v-for="m in connus.slice(0, 3)" :key="m" type="button" :aria-pressed="magasin === m" @click="magasin = m">{{ m }}</button>
+            </div>
+            <p role="status" class="etat">{{ note || [comparaison, vu > 0 && !magasin.trim() && 'Choisis le magasin pour enregistrer.'].filter(Boolean).join(' ') }}</p>
             <button class="principal" :disabled="!(vu > 0) || !magasin.trim()">Enregistrer ce prix</button>
           </form>
         </template>
         <template v-else>
-          <p>Code {{ code }} inconnu. Les tickets ne donnent pas les codes-barres : indique une fois le produit, l'appli s'en souvient.</p>
-          <label>Produit
-            <select v-model="cible">
-              <option value="">Choisir…</option>
-              <option v-for="x in produits" :key="x.id" :value="x.id">{{ x.nom }}</option>
-            </select>
-          </label>
-          <button :disabled="!cible" @click="relier">Relier</button>
+          <h2>Code inconnu</h2>
+          <p>Choisis le produit une seule fois, l'appli s'en souviendra. <small>{{ code }}</small></p>
+          <form class="releve" @submit.prevent="relier">
+            <label>Produit <input v-model="nomCherche" list="produits-connus" placeholder="Tape une partie du nom" autocomplete="off" /></label>
+            <datalist id="produits-connus"><option v-for="x in produits" :key="x.id" :value="x.nom">{{ euros(x.achats[0].prix) }} €</option></datalist>
+            <button class="principal" :disabled="!aRelier">C'est ce produit</button>
+          </form>
         </template>
+        <button type="button" @click="scanner">Scanner un autre produit</button>
+        <button type="button" @click="code = ''">Fermer</button>
       </div>
 
-      <h2>En hausse depuis l'achat précédent</h2>
-      <p v-if="!enHausse.length" class="discret">Aucune hausse trouvée. Il faut avoir acheté un produit au moins deux fois.</p>
+      <h2>Ce qui a bougé</h2>
+      <div class="onglets" role="group" aria-label="Changements de prix">
+        <button v-for="(titre, v) in VUES" :key="v" :aria-pressed="vue === v" @click="choix = v; detail = null; toutVoir = false">{{ titre }} <small>{{ bouge[v].length }}</small></button>
+      </div>
+      <p v-if="!bouge[vue].length" class="discret">{{ VIDES[vue] }}</p>
       <ul class="hausses">
-        <li v-for="h in enHausse" :key="h.produit.id">
-          <span class="nom">{{ h.produit.nom }}</span>
-          <span class="nombre">{{ euros(h.precedent.prix) }} → <b>{{ euros(h.dernier.prix) }} €</b></span>
-          <small>
-            {{ h.precedent.magasin }} {{ jour(h.precedent.date) }} → {{ h.autreMagasin ? h.dernier.magasin : '' }} {{ jour(h.dernier.date) }}
-            <em v-if="h.autreMagasin">autre magasin</em>
-          </small>
-          <span class="nombre"><span class="badge hausse">{{ pourcent(h) }}</span></span>
+        <li v-for="m in visibles" :key="m.produit.id">
+          <button class="ligne" :aria-expanded="detail === m.produit.id" @click="detail = detail === m.produit.id ? null : m.produit.id">
+            <span class="nom">{{ m.produit.nom }}
+              <small v-if="vue === 'ecarts'">Le moins cher : {{ m.magasins[0].magasin }}, {{ euros(m.magasins[0].prix) }} €</small>
+              <small v-else>{{ m.dernier.magasin }}, {{ jour(m.precedent.date) }} → {{ jour(m.dernier.date) }}</small>
+            </span>
+            <span v-if="vue === 'ecarts'" class="nombre"><span class="badge">{{ euros(m.ecart) }} € d'écart</span></span>
+            <span v-else class="nombre">
+              <span>{{ euros(m.precedent.prix) }} → <b>{{ euros(m.dernier.prix) }} €</b></span>
+              <span class="badge" :class="{ hausse: m.ecart > 0 }">{{ pourcent(m) }}</span>
+            </span>
+          </button>
+          <div v-if="detail === m.produit.id" class="fiche"><PrixProduit :produit="m.produit" @change="charger" /></div>
         </li>
       </ul>
 
-      <h2>Tous les produits</h2>
-      <input v-model="recherche" type="search" placeholder="Chercher un produit" aria-label="Chercher un produit" @input="filtre = ''" />
-      <div class="puces" role="group" aria-label="Filtrer par rayon">
-        <button :aria-pressed="!filtre" @click="filtre = ''">Tout <small>{{ produits.length }}</small></button>
-        <button v-for="[r, l] in rayons" :key="r" :aria-pressed="filtre === r" @click="filtre = r; recherche = ''">
-          <span aria-hidden="true">{{ RAYONS[r] }}</span> {{ r }} <small>{{ l.length }}</small>
-        </button>
-      </div>
+      <button v-if="bouge[vue].length > visibles.length" class="suite" @click="toutVoir = true">Voir tout ({{ bouge[vue].length }})</button>
+
+      <h2>Tous les produits <small>{{ produits.length }}</small></h2>
+      <input v-model="recherche" type="search" placeholder="Chercher un produit" aria-label="Chercher un produit" />
       <p v-if="!groupes.length" class="discret">Aucun produit trouvé.</p>
       <section v-for="[r, l] in groupes" :key="r" class="groupe">
-      <h3><span class="pastille" aria-hidden="true">{{ RAYONS[r] }}</span>{{ r }} <small>{{ l.length }}</small></h3>
-      <ul class="produits">
+      <h3>
+        <button :aria-expanded="deplie(r)" @click="rayonOuvert = deplie(r) ? '' : r">
+          <span class="pastille" aria-hidden="true">{{ RAYONS[r] }}</span>{{ r }} <small>{{ l.length }}</small><span class="fleche" aria-hidden="true">▾</span>
+        </button>
+      </h3>
+      <ul v-if="deplie(r)" class="produits">
         <li v-for="p in l" :key="p.id">
           <button class="ligne" :aria-expanded="ouvert === p.id" @click="ouvert = ouvert === p.id ? null : p.id; cible = ''">
             <span class="nom">{{ p.nom }}<small>{{ p.achats[0].magasin }}, {{ jour(p.achats[0].date) }}</small></span>
@@ -169,16 +202,10 @@ async function reunir(p) {
             </span>
           </button>
           <div v-if="ouvert === p.id" class="fiche">
-            <table>
-              <thead><tr><th>Date</th><th>Magasin</th><th class="nombre">Prix</th></tr></thead>
-              <tbody>
-                <tr v-for="(a, i) in tousLesPrix(p)" :key="i">
-                  <td>{{ jour(a.date) }}</td>
-                  <td>{{ a.magasin }}<button v-if="a.vu" class="vu" :aria-label="`Supprimer le prix vu à ${a.magasin} le ${jour(a.date)}`" @click="oublier(p, a)">vu en rayon ×</button></td>
-                  <td class="nombre">{{ a.quantite > 1 ? `${a.quantite} × ` : '' }}{{ euros(a.prix) }} €</td>
-                </tr>
-              </tbody>
-            </table>
+            <PrixProduit :produit="p" @change="charger" />
+            <details>
+            <summary>Corriger ce produit</summary>
+            <div class="fiche">
             <label>Rayon
               <select :value="p.rayon" @change="changerRayon(p, $event)">
                 <option v-for="(emoji, x) in RAYONS" :key="x" :value="x">{{ emoji }} {{ x }}</option>
@@ -193,6 +220,8 @@ async function reunir(p) {
               </select>
             </label>
             <button :disabled="!cible" @click="reunir(p)">Réunir les deux</button>
+            </div>
+            </details>
           </div>
         </li>
       </ul>

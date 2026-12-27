@@ -12,9 +12,9 @@ export const RAYONS = {
   'Hygiène et beauté': '🧴',
   Entretien: '🧽',
   Bébé: '🍼',
-  Animaux: '🐾',
+  Animaux: '🐱',
   'Maison et loisirs': '🏠',
-  'À classer': '❔',
+  'À classer': '📦',
 }
 
 // Titres imprimés sur les tickets de magasin.

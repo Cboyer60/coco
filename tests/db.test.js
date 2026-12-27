@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto'
 import { beforeEach, expect, it } from 'vitest'
-import { classer, db, dejaImporte, enregistrerTicket, exporter, fusionner, hausses, meilleurPrix, nommer, normaliser, noterReleve, produitsAvecAchats, relierCode, restaurer, retirerReleve, supprimerTicket, tousLesPrix } from '../src/db.js'
+import { classer, db, dejaImporte, enregistrerTicket, exporter, fusionner, meilleurPrix, mouvements, nommer, normaliser, noterReleve, produitsAvecAchats, relierCode, restaurer, retirerReleve, supprimerTicket, tousLesPrix } from '../src/db.js'
 
 let n = 0
 const ticket = (date, magasin, ...lignes) => ({
@@ -45,9 +45,9 @@ it('compare dans le même magasin avant un autre', async () => {
   await importer(ticket('2026-01-01', 'A', ['X', 100]))
   await importer(ticket('2026-01-05', 'B', ['X', 90]))
   await importer(ticket('2026-01-09', 'A', ['X', 110]))
-  expect(hausses(await produitsAvecAchats())).toMatchObject([{ ecart: 10, autreMagasin: false }])
+  expect(mouvements(await produitsAvecAchats()).hausses).toMatchObject([{ ecart: 10 }])
   await importer(ticket('2026-01-10', 'C', ['X', 120]))
-  expect(hausses(await produitsAvecAchats())).toMatchObject([{ ecart: 10, autreMagasin: true }])
+  expect(mouvements(await produitsAvecAchats()).hausses).toEqual([]) // autre magasin : un écart, pas une hausse
 })
 
 it('ignore les articles au poids et les remises', async () => {
@@ -55,7 +55,7 @@ it('ignore les articles au poids et les remises', async () => {
   await importer(ticket('2026-01-09', 'A', ['STEAK', 1200]))
   const p = await produitsAvecAchats()
   expect(p.map((x) => x.nom)).toEqual(['STEAK'])
-  expect(hausses(p)).toEqual([])
+  expect(mouvements(p)).toEqual({ hausses: [], baisses: [], ecarts: [] })
 })
 
 it('fusionne deux libellés et suit les suivants', async () => {
@@ -127,7 +127,7 @@ it('garde les prix vus en rayon, sans les compter comme des achats', async () =>
   expect(p.achats).toHaveLength(1)
   expect(tousLesPrix(p).map((x) => [x.magasin, x.prix, !!x.vu])).toEqual([['Lidl', 90, true], ['A', 100, false]])
   expect(meilleurPrix(tousLesPrix(p), new Date(2026, 0, 10)).achat).toMatchObject({ magasin: 'Lidl', prix: 90 })
-  expect(hausses(await produitsAvecAchats())).toEqual([])
+  expect(mouvements(await produitsAvecAchats())).toMatchObject({ hausses: [], ecarts: [{ ecart: 10 }] }) // moins cher chez Lidl
   for (const faux of [{ magasin: ' ', prix: 90 }, { magasin: 'Lidl', prix: null }, { magasin: 'Lidl', prix: 0 }])
     await expect(noterReleve(id, { date: '2026-01-09', ...faux })).rejects.toThrow('manque')
 
@@ -153,4 +153,14 @@ it('garde le rayon choisi à la main, aussi après une fusion', async () => {
   expect(await produit('PAIN DE MIE')).toMatchObject({ rayon: 'Épicerie sucrée', devine: false })
   await fusionner(p.id, (await produit('Y')).id)
   expect((await produit('Y')).rayon).toBe('Épicerie sucrée')
+})
+
+it('sépare hausses, baisses et écarts entre magasins', async () => {
+  await importer(ticket('2026-01-01', 'A', ['MONTE', 100], ['BAISSE', 200], ['STABLE', 50]))
+  await importer(ticket('2026-01-08', 'A', ['MONTE', 110], ['BAISSE', 150], ['STABLE', 50]))
+  await importer(ticket('2026-01-05', 'B', ['STABLE', 40]))
+  const m = mouvements(await produitsAvecAchats())
+  expect(m.hausses.map((x) => [x.produit.nom, x.ecart])).toEqual([['MONTE', 10]])
+  expect(m.baisses.map((x) => [x.produit.nom, x.ecart])).toEqual([['BAISSE', -50]])
+  expect(m.ecarts.map((x) => [x.produit.nom, x.ecart, x.magasins.map((y) => y.magasin)])).toEqual([['STABLE', 10, ['B', 'A']]])
 })
