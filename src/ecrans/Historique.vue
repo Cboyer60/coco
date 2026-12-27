@@ -3,7 +3,9 @@ import { computed, nextTick, onMounted, ref } from 'vue'
 import { centimes, euros, jour } from '../controle.js'
 import { classer, ecartPrix, fusionner, meilleurPrix, mouvements, normaliser, noterReleve, produitsAvecAchats, relierCode, renommer, tousLesPrix } from '../db.js'
 import { RAYONS, parRayon } from '../rayons.js'
-import { fiche, suggerer } from '../suggestions.js'
+import { fiche, nomLisible, suggerer } from '../suggestions.js'
+import Fermer from './Fermer.vue'
+import Nutrition from './Nutrition.vue'
 import PrixProduit from './PrixProduit.vue'
 import Scanner from './Scanner.vue'
 
@@ -21,8 +23,13 @@ const vu = computed(() => centimes(saisie.value))
 const magasin = ref('')
 const nomCherche = ref('') // produit à relier au code scanné
 const aRelier = computed(() => nomCherche.value.trim() && produits.value.find((p) => normaliser(p.nom) === normaliser(nomCherche.value)))
-const connu = ref(null) // fiche Open Food Facts du code inconnu
+const connu = ref(null) // fiche Open Food Facts du code scanné
 const proposes = computed(() => (connu.value ? suggerer(connu.value, produits.value.filter((p) => !p.code)) : []))
+// Pas proposé si un autre produit porte déjà ce nom : leurs prix se mélangeraient.
+const nomPropose = computed(() => {
+  const nom = scanne.value && connu.value && nomLisible(connu.value)
+  return nom && !produits.value.some((x) => normaliser(x.nom) === normaliser(nom)) ? nom : ''
+})
 const note = ref('') // confirmation après enregistrement
 
 async function charger() {
@@ -96,7 +103,6 @@ async function codeLu(c) {
   connu.value = null
   await nextTick()
   resultat.value?.focus()
-  if (scanne.value) return
   const f = await fiche(c).catch(console.error) // base absente : il reste la recherche à la main
   if (code.value === c) connu.value = f ?? null
 }
@@ -106,6 +112,13 @@ async function relier(produit) {
   await charger()
 }
 
+async function adopterNom() {
+  const { id, rayon } = scanne.value
+  const nom = nomPropose.value
+  if (rayon !== 'À classer') await classer(id, rayon) // le rayon deviné ne doit pas changer avec le nom
+  await renommer(id, nom)
+  await charger()
+}
 async function changerRayon(p, e) {
   await classer(p.id, e.target.value)
   rayonOuvert.value = e.target.value // le produit reste à l'écran
@@ -136,7 +149,10 @@ async function reunir(p) {
       <Scanner v-if="scan" @code="codeLu" @fermer="scan = false" />
       <div v-if="code" ref="resultat" class="carte scanne" tabindex="-1" aria-label="Produit scanné">
         <template v-if="scanne">
-          <h2>{{ scanne.nom }}</h2>
+          <header class="titre"><h2>{{ scanne.nom }}</h2><Fermer @click="code = ''" /></header>
+          <button v-if="nomPropose" type="button" class="nom-propose" @click="adopterNom">
+            <span class="nom"><small>Renommer d'après Open Food Facts</small>{{ nomPropose }}</span>
+          </button>
           <div class="tuiles">
             <p>Dernier achat <b>{{ euros(scanne.achats[0].prix) }} €</b><small>{{ scanne.achats[0].magasin }}, {{ jour(scanne.achats[0].date) }}</small></p>
             <p class="bon">
@@ -156,7 +172,7 @@ async function reunir(p) {
           </form>
         </template>
         <template v-else>
-          <h2>{{ connu ? connu.nom : 'Code inconnu' }}</h2>
+          <header class="titre"><h2>{{ connu ? connu.nom : 'Code inconnu' }}</h2><Fermer @click="code = ''" /></header>
           <p v-if="connu"><small>{{ [connu.marque, connu.quantite].filter(Boolean).join(', ') }} · d'après Open Food Facts</small></p>
           <p>{{ proposes.length ? "C'est lequel sur tes tickets ?" : 'Choisis le produit de tes tickets.' }} Une seule fois, l'appli s'en souviendra. <small>{{ code }}</small></p>
           <ul v-if="proposes.length" class="proposes">
@@ -170,8 +186,8 @@ async function reunir(p) {
             <button :class="{ principal: !proposes.length }" :disabled="!aRelier">C'est ce produit</button>
           </form>
         </template>
+        <Nutrition :code="code" />
         <button type="button" @click="scanner">Scanner un autre produit</button>
-        <button type="button" @click="code = ''">Fermer</button>
       </div>
 
       <h2>Ce qui a bougé</h2>
@@ -220,12 +236,13 @@ async function reunir(p) {
 
       <dialog v-if="p" class="fenetre" aria-labelledby="titre-fenetre" @vue:mounted="({ el }) => el.showModal()" @close="ouvert = null" @click.self="$event.target.close()">
         <div>
-          <header>
+          <header class="titre">
             <h2 id="titre-fenetre">{{ p.nom }}</h2>
-            <button type="button" @click="$event.target.closest('dialog').close()">Fermer</button>
+            <Fermer @click="$event.target.closest('dialog').close()" />
           </header>
           <div class="fiche">
             <PrixProduit :produit="p" @change="charger" />
+            <Nutrition v-if="p.code" :code="p.code" />
             <details>
             <summary>Corriger ce produit</summary>
             <div class="fiche">

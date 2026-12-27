@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto'
 import { beforeEach, expect, it } from 'vitest'
-import { classer, db, dejaImporte, enregistrerTicket, exporter, fusionner, meilleurPrix, mouvements, nommer, normaliser, noterReleve, produitsAvecAchats, relierCode, restaurer, retirerReleve, supprimerTicket, tousLesPrix } from '../src/db.js'
+import { classer, db, dejaImporte, enregistrerTicket, exporter, fusionner, meilleurPrix, mouvements, nommer, normaliser, noterReleve, produitsAvecAchats, relierCode, renommer, restaurer, retirerReleve, supprimerTicket, tousLesPrix } from '../src/db.js'
 
 let n = 0
 const ticket = (date, magasin, ...lignes) => ({
@@ -39,6 +39,14 @@ it('retient une correction de libellé', async () => {
   const [p, ...reste] = await produitsAvecAchats()
   expect(reste).toEqual([])
   expect(p.achats.map((a) => a.prix)).toEqual([210, 200])
+})
+
+it('retrouve un produit renommé au ticket suivant', async () => {
+  await importer(ticket('2026-01-01', 'A', ['CAROTTES EF 1/2', 93]))
+  await renommer((await db.produits.toArray())[0].id, 'Carottes Notre Jardin 265 g')
+  await importer(ticket('2026-01-08', 'A', ['CAROTTES EF 1/2', 95]))
+  const produits = await produitsAvecAchats()
+  expect(produits.map((p) => [p.nom, p.achats.length])).toEqual([['Carottes Notre Jardin 265 g', 2]])
 })
 
 it('compare dans le même magasin avant un autre', async () => {

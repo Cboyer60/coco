@@ -1,12 +1,12 @@
 import { expect, it } from 'vitest'
-import { suggerer, trouverFiche } from '../src/suggestions.js'
+import { nomLisible, suggerer, trouverFiche } from '../src/suggestions.js'
 
-const base = '111\tCarottes\tNotre Jardin\t265 g\n222\tEau minérale\tHépar\t1 l\n2223\tLait\t\t'
+const base = '111\tCarottes\tNotre Jardin\t265 g\tA\t24\t0.3\t\t3.4\t3.2\t2.6\t0.5\t0.55\n222\tEau minérale\tHépar\t1 l\n2223\tLait\t\t'
 const produits = ['CAROTTES EF 1/2 NOTRE JARDIN', 'CAROTTES 3X130G PNE', 'LENTILLES 1/2 NOTRE JARDIN', 'HEPAR PET 6X1L', 'LARDONS VOLAIL.FUMES 2X75G', 'BEURRE DOUX 250G', 'BEURRE DOUX 500G'].map((nom) => ({ nom }))
 const noms = (f) => suggerer({ nom: '', marque: '', quantite: '', ...f }, produits).map((p) => p.nom)
 
 it('trouve la fiche par le code exact', () => {
-  expect(trouverFiche(base, '111')).toEqual({ code: '111', nom: 'Carottes', marque: 'Notre Jardin', quantite: '265 g' })
+  expect(trouverFiche(base, '111')).toEqual({ code: '111', nom: 'Carottes', marque: 'Notre Jardin', quantite: '265 g', nutriscore: 'A', valeurs: ['24', '0.3', '', '3.4', '3.2', '2.6', '0.5', '0.55'] })
   expect(trouverFiche(base, '222').marque).toBe('Hépar')
   expect(trouverFiche(base, '2223').nom).toBe('Lait')
   expect(trouverFiche(base, '22')).toBeNull()
@@ -21,4 +21,10 @@ it('propose les produits les plus proches', () => {
 
 it('ne propose rien au hasard', () => {
   expect(noms({ nom: 'Dentifrice menthe', marque: 'Signal' })).toEqual([])
+})
+
+it('compose un nom lisible, sans répéter la marque ni la taille', () => {
+  expect(nomLisible({ nom: 'Carottes', marque: 'Marque Repère, Notre Jardin', quantite: '265 g (400 g' })).toBe('Carottes Notre Jardin 265 g')
+  expect(nomLisible({ nom: 'Nutella 630 g', marque: 'Nutella, Ferrero', quantite: '630 g' })).toBe('Nutella 630 g')
+  expect(nomLisible({ nom: 'Lait', marque: '', quantite: '' })).toBe('Lait')
 })

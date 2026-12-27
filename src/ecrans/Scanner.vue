@@ -1,4 +1,5 @@
 <script setup>
+import Fermer from './Fermer.vue'
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { lireCode } from '../code.js'
 
@@ -51,12 +52,12 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="carte scanner">
+    <header class="titre"><h2>Scanner un code-barres</h2><Fermer @click="emit('fermer')" /></header>
     <video ref="video" muted playsinline aria-label="Image de l'appareil photo"></video>
     <p role="status" class="etat">{{ message }}</p>
     <form class="ajout" @submit.prevent="valider">
       <input v-model="saisie" inputmode="numeric" placeholder="Ou tape les chiffres" aria-label="Chiffres du code-barres" autocomplete="off" />
       <button>Valider</button>
     </form>
-    <button type="button" @click="emit('fermer')">Fermer</button>
   </div>
 </template>

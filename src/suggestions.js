@@ -1,5 +1,7 @@
 // Rapproche un code-barres d'un produit des tickets, grâce à l'extrait d'Open Food Facts embarqué dans l'appli.
 
+import { normaliser } from './db.js'
+
 let texte // chargé au premier code inconnu, puis gardé
 async function charger() {
   const r = await fetch('./produits.bin')
@@ -11,13 +13,16 @@ async function charger() {
     : new TextDecoder().decode(brut)
 }
 
-// Fiche { code, nom, marque, quantite } du produit, ou null.
+// Dans l'ordre des colonnes de produits.bin, pour 100 g ou 100 ml.
+export const NUTRIMENTS = [['Énergie', 'kcal'], ['Matières grasses', 'g'], ['dont acides gras saturés', 'g'], ['Glucides', 'g'], ['dont sucres', 'g'], ['Fibres', 'g'], ['Protéines', 'g'], ['Sel', 'g']]
+
+// Fiche { code, nom, marque, quantite, nutriscore, valeurs } du produit, ou null. Une valeur inconnue est vide.
 export function trouverFiche(base, code) {
   const debut = base.startsWith(`${code}\t`) ? 0 : base.indexOf(`\n${code}\t`) + 1
   if (!debut && !base.startsWith(`${code}\t`)) return null
   const fin = base.indexOf('\n', debut)
-  const [, nom, marque, quantite] = base.slice(debut, fin < 0 ? undefined : fin).split('\t')
-  return { code, nom, marque, quantite }
+  const [, nom, marque, quantite, nutriscore = '', ...valeurs] = base.slice(debut, fin < 0 ? undefined : fin).split('\t')
+  return { code, nom, marque, quantite, nutriscore, valeurs }
 }
 export async function fiche(code) {
   if (!texte) await charger()
@@ -58,4 +63,12 @@ export function suggerer(f, produits, max = 3) {
     .sort((a, b) => b.note - a.note)
     .slice(0, max)
     .map((x) => x.produit)
+}
+
+// Nom lisible tiré de la fiche : « Carottes Notre Jardin 265 g ».
+export function nomLisible({ nom, marque, quantite }) {
+  const taille = quantite.replace(/\s*\(.*/, '') // « 400 g (265 g égoutté) »
+  const contient = (s) => normaliser(nom).includes(normaliser(s))
+  const propre = marque.split(', ').find((m) => m && normaliser(m) !== 'MARQUEREPERE') ?? ''
+  return [nom, !contient(propre) && propre, !contient(taille) && taille].filter(Boolean).join(' ')
 }
