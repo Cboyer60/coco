@@ -64,5 +64,8 @@ async function supprimer(t) {
         <button :aria-label="`Supprimer le ticket ${t.magasin} du ${jour(t.date)}`" @click="supprimer(t)">Supprimer</button>
       </li>
     </ul>
+    <p class="discret">
+      Noms des produits scannés : <a href="https://fr.openfoodfacts.org" target="_blank" rel="noopener">Open Food Facts</a>, sous licence <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener">ODbL</a>. Extrait gardé dans l'appli : rien n'est envoyé quand tu scannes.
+    </p>
   </section>
 </template>

@@ -112,6 +112,8 @@ td:first-child { white-space: nowrap; }
 .scan { position: fixed; z-index: 1; right: 1rem; bottom: calc(72px + env(safe-area-inset-bottom)); min-height: 56px; padding: 0 1.4rem; border-radius: 28px; box-shadow: 0 2px 10px #0006; }
 section:has(> .scan) { padding-bottom: 4.5rem; }
 .scanne:focus { outline: none; }
+.proposes { display: grid; gap: .5rem; }
+.proposes button { width: 100%; min-height: 52px; justify-content: space-between; gap: 1rem; text-align: left; border-color: var(--accent); }
 .fiche details { width: 100%; }
 .scanner, .scanne { display: grid; gap: .8rem; margin-top: 1rem; }
 .scanner video { width: 100%; max-height: 45vh; border-radius: 8px; background: #000; object-fit: cover; }

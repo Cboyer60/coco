@@ -32,7 +32,7 @@ export default defineConfig({
       },
       workbox: {
         importScripts: ['partage.js'],
-        globPatterns: ['**/*.{js,mjs,css,html,png,gz}'],
+        globPatterns: ['**/*.{js,mjs,css,html,png,gz,bin}'],
         maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
       },
     }),

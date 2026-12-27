@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, ref } from 'vue'
 import { centimes, euros, jour } from '../controle.js'
 import { classer, ecartPrix, fusionner, meilleurPrix, mouvements, normaliser, noterReleve, produitsAvecAchats, relierCode, renommer, tousLesPrix } from '../db.js'
 import { RAYONS, parRayon } from '../rayons.js'
+import { fiche, suggerer } from '../suggestions.js'
 import PrixProduit from './PrixProduit.vue'
 import Scanner from './Scanner.vue'
 
@@ -19,6 +20,8 @@ const vu = computed(() => centimes(saisie.value))
 const magasin = ref('')
 const nomCherche = ref('') // produit à relier au code scanné
 const aRelier = computed(() => nomCherche.value.trim() && produits.value.find((p) => normaliser(p.nom) === normaliser(nomCherche.value)))
+const connu = ref(null) // fiche Open Food Facts du code inconnu
+const proposes = computed(() => (connu.value ? suggerer(connu.value, produits.value.filter((p) => !p.code)) : []))
 const note = ref('') // confirmation après enregistrement
 
 async function charger() {
@@ -90,11 +93,15 @@ async function codeLu(c) {
   cible.value = ''
   saisie.value = ''
   nomCherche.value = ''
+  connu.value = null
   await nextTick()
   resultat.value?.focus()
+  if (scanne.value) return
+  const f = await fiche(c).catch(console.error) // base absente : il reste la recherche à la main
+  if (code.value === c) connu.value = f ?? null
 }
-async function relier() {
-  await relierCode(aRelier.value.id, code.value)
+async function relier(produit) {
+  await relierCode(produit.id, code.value)
   nomCherche.value = ''
   await charger()
 }
@@ -149,12 +156,18 @@ async function reunir(p) {
           </form>
         </template>
         <template v-else>
-          <h2>Code inconnu</h2>
-          <p>Choisis le produit une seule fois, l'appli s'en souviendra. <small>{{ code }}</small></p>
-          <form class="releve" @submit.prevent="relier">
-            <label>Produit <input v-model="nomCherche" list="produits-connus" placeholder="Tape une partie du nom" autocomplete="off" /></label>
+          <h2>{{ connu ? connu.nom : 'Code inconnu' }}</h2>
+          <p v-if="connu"><small>{{ [connu.marque, connu.quantite].filter(Boolean).join(', ') }} · d'après Open Food Facts</small></p>
+          <p>{{ proposes.length ? "C'est lequel sur tes tickets ?" : 'Choisis le produit de tes tickets.' }} Une seule fois, l'appli s'en souviendra. <small>{{ code }}</small></p>
+          <ul v-if="proposes.length" class="proposes">
+            <li v-for="p in proposes" :key="p.id">
+              <button type="button" @click="relier(p)"><span class="nom">{{ p.nom }}</span><b class="nombre">{{ euros(p.achats[0].prix) }} €</b></button>
+            </li>
+          </ul>
+          <form class="releve" @submit.prevent="relier(aRelier)">
+            <label>{{ proposes.length ? 'Un autre produit' : 'Produit' }} <input v-model="nomCherche" list="produits-connus" placeholder="Tape une partie du nom" autocomplete="off" /></label>
             <datalist id="produits-connus"><option v-for="x in produits" :key="x.id" :value="x.nom">{{ euros(x.achats[0].prix) }} €</option></datalist>
-            <button class="principal" :disabled="!aRelier">C'est ce produit</button>
+            <button :class="{ principal: !proposes.length }" :disabled="!aRelier">C'est ce produit</button>
           </form>
         </template>
         <button type="button" @click="scanner">Scanner un autre produit</button>
