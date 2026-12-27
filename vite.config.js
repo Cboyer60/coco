@@ -16,8 +16,8 @@ export default defineConfig({
         description: 'Mes prix et ma liste, à partir de mes tickets de caisse.',
         lang: 'fr',
         display: 'standalone',
-        theme_color: '#1f5c4a',
-        background_color: '#f6f5f1',
+        theme_color: '#f1f8f4',
+        background_color: '#f1f8f4',
         icons: [
           { src: 'icone-192.png', sizes: '192x192', type: 'image/png' },
           { src: 'icone-512.png', sizes: '512x512', type: 'image/png' },

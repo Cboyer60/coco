@@ -1,15 +1,15 @@
 :root {
-  color-scheme: light dark;
-  --fond: light-dark(#f6f5f1, #161a18);
-  --carte: light-dark(#fff, #1f2522);
-  --texte: light-dark(#1c2320, #e9ece9);
-  --discret: light-dark(#5b655f, #a3ada7);
-  --trait: light-dark(#d9d8d0, #37403b);
-  --accent: light-dark(#1f5c4a, #8fd0b8);
-  --sur-accent: light-dark(#fff, #10231c);
-  --faux: light-dark(#9a3412, #fdba8c);
-  --fond-faux: light-dark(#fdeee4, #3a2417);
-  --fond-bon: light-dark(#e4f1ea, #1d362c);
+  color-scheme: light; /* claire même si le téléphone est en mode sombre : choix de lisibilité en magasin */
+  --fond: #f1f8f4;
+  --carte: #fff;
+  --texte: #17302a;
+  --discret: #50665e;
+  --trait: #cfe2d8;
+  --accent: #0d7355;
+  --sur-accent: #fff;
+  --faux: #b23a0e;
+  --fond-faux: #fde9dd;
+  --fond-bon: #d9f2e5;
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--fond); color: var(--texte); font: 16px/1.45 system-ui, sans-serif; }
