@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto'
 import { beforeEach, expect, it } from 'vitest'
-import { db, dejaImporte, enregistrerTicket, exporter, fusionner, hausses, meilleurPrix, nommer, normaliser, noterReleve, produitsAvecAchats, relierCode, restaurer, retirerReleve, supprimerTicket, tousLesPrix } from '../src/db.js'
+import { classer, db, dejaImporte, enregistrerTicket, exporter, fusionner, hausses, meilleurPrix, nommer, normaliser, noterReleve, produitsAvecAchats, relierCode, restaurer, retirerReleve, supprimerTicket, tousLesPrix } from '../src/db.js'
 
 let n = 0
 const ticket = (date, magasin, ...lignes) => ({
@@ -142,4 +142,15 @@ it('garde les prix vus en rayon, sans les compter comme des achats', async () =>
   expect(y.releves).toHaveLength(1)
   await retirerReleve(y.id, y.releves[0])
   expect((await produit('Y')).releves).toEqual([])
+})
+
+it('garde le rayon choisi à la main, aussi après une fusion', async () => {
+  await importer(ticket('2026-01-01', 'A', ['PAIN DE MIE', 100], ['Y', 50]))
+  const produit = async (nom) => (await produitsAvecAchats()).find((p) => p.nom === nom)
+  const p = await produit('PAIN DE MIE')
+  expect(p).toMatchObject({ rayon: 'Boulangerie', devine: true })
+  await classer(p.id, 'Épicerie sucrée')
+  expect(await produit('PAIN DE MIE')).toMatchObject({ rayon: 'Épicerie sucrée', devine: false })
+  await fusionner(p.id, (await produit('Y')).id)
+  expect((await produit('Y')).rayon).toBe('Épicerie sucrée')
 })

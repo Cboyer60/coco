@@ -57,10 +57,29 @@ summary { cursor: pointer; padding: .6rem 0; }
 .actions.gauche { justify-content: flex-start; }
 .carte > .actions { position: sticky; bottom: calc(60px + env(safe-area-inset-bottom)); background: var(--carte); padding: .6rem 0; }
 
-.hausses li { display: grid; grid-template-columns: 1fr auto; gap: 0 1rem; padding: .6rem 0; border-top: 1px solid var(--trait); }
+.hausses, .groupe { background: var(--carte); border: 1px solid var(--trait); border-radius: 12px; padding: 0 1rem; }
+.hausses:empty { display: none; }
+.hausses li { display: grid; grid-template-columns: 1fr auto; gap: .2rem 1rem; padding: .7rem 0; }
+.hausses li + li { border-top: 1px solid var(--trait); }
+.badge { display: inline-block; padding: 0 .45rem; border-radius: 6px; font-size: .8rem; font-weight: 600; background: var(--fond-bon); color: var(--accent); }
+.badge.hausse { background: var(--fond-faux); color: var(--faux); }
+.puces { display: flex; gap: .5rem; overflow-x: auto; margin: .8rem -1rem; padding: .2rem 1rem; scrollbar-width: none; }
+.puces button { flex: none; gap: .4rem; border-radius: 22px; white-space: nowrap; }
+.puces [aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: var(--sur-accent); font-weight: 600; }
+.puces [aria-pressed=true] small { color: inherit; }
+.groupe { margin-top: 1rem; }
+.groupe h3 { display: flex; align-items: center; gap: .6rem; margin: 0; padding: .8rem 0; font-size: 1rem; }
+.groupe h3 small { margin-left: auto; }
+.pastille { display: grid; place-items: center; width: 2.2rem; height: 2.2rem; border-radius: 10px; background: var(--fond-bon); font-size: 1.15rem; }
+.tuiles { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; }
+.tuiles p { padding: .7rem; border-radius: 10px; background: var(--fond); font-size: .85rem; }
+.tuiles .bon { background: var(--fond-bon); }
+.tuiles b { display: block; font-size: 1.5rem; font-variant-numeric: tabular-nums; }
+.tuiles small { display: block; }
 .hausses em { font-style: normal; border: 1px solid var(--trait); border-radius: 4px; padding: 0 .3rem; white-space: nowrap; }
-.produits { margin-top: .6rem; }
 .produits li { border-top: 1px solid var(--trait); }
+.ligne small, .ligne .nombre > * { display: block; width: fit-content; }
+.ligne .nombre > * { margin-left: auto; }
 .ligne { width: 100%; border: 0; background: none; padding: .5rem 0; justify-content: space-between; gap: 1rem; text-align: left; }
 .fiche { padding: .5rem 0 1.2rem; display: grid; gap: .8rem; justify-items: start; }
 .fiche label, .fiche table { width: 100%; }

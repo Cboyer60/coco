@@ -1,5 +1,6 @@
 import Dexie from 'dexie'
 import { controler } from './controle.js'
+import { rayonDe } from './rayons.js'
 
 export const db = new Dexie('tickets')
 db.version(1).stores({
@@ -72,11 +73,12 @@ export async function produitsAvecAchats() {
   const parProduit = new Map(produits.map((p) => [p.id, { ...p, achats: [] }]))
   for (const l of lignes) {
     const { date, heure, magasin } = parTicket.get(l.ticketId)
-    parProduit.get(l.produitId)?.achats.push({ ticketId: l.ticketId, date, heure, magasin, quantite: l.quantite, prix: l.prix })
+    parProduit.get(l.produitId)?.achats.push({ ticketId: l.ticketId, date, heure, magasin, rayon: l.rayon, quantite: l.quantite, prix: l.prix })
   }
   return [...parProduit.values()]
     .filter((p) => p.achats.length)
     .map((p) => ({ ...p, achats: p.achats.sort((a, b) => (b.date + b.heure).localeCompare(a.date + a.heure)) }))
+    .map((p) => ({ ...p, ...rayonDe(p.nom, p.achats.find((a) => a.rayon)?.rayon, p.rayon) }))
     .sort((a, b) => a.nom.localeCompare(b.nom, 'fr'))
 }
 
@@ -125,6 +127,8 @@ export const hausses = (produits) =>
 
 export const renommer = (id, nom) => db.produits.update(id, { nom: nom.trim(), cle: normaliser(nom) })
 
+export const classer = (id, rayon) => db.produits.update(id, { rayon })
+
 // Un code-barres désigne un seul produit.
 export const relierCode = (id, code) =>
   db.transaction('rw', db.produits, async () => {
@@ -139,6 +143,7 @@ export const fusionner = (source, cible) =>
       await t.where('produitId').equals(source).modify({ produitId: cible })
     const [s, c] = await db.produits.bulkGet([source, cible])
     if (s?.code && !c.code) await db.produits.update(cible, { code: s.code })
+    if (s?.rayon && !c.rayon) await db.produits.update(cible, { rayon: s.rayon })
     if (s?.releves) await db.produits.update(cible, { releves: [...(c.releves ?? []), ...s.releves] })
     await db.produits.delete(source)
   })

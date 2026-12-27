@@ -1,12 +1,14 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
 import { centimes, euros, jour } from '../controle.js'
-import { fusionner, hausses, meilleurPrix, normaliser, noterReleve, produitsAvecAchats, relierCode, renommer, retirerReleve, tousLesPrix } from '../db.js'
+import { classer, ecartPrix, fusionner, hausses, meilleurPrix, normaliser, noterReleve, produitsAvecAchats, relierCode, renommer, retirerReleve, tousLesPrix } from '../db.js'
+import { RAYONS, parRayon } from '../rayons.js'
 import Scanner from './Scanner.vue'
 
 const produits = ref([])
 const pret = ref(false)
 const recherche = ref('')
+const filtre = ref('') // rayon affiché seul
 const ouvert = ref(null)
 const cible = ref('')
 const scan = ref(false)
@@ -24,6 +26,12 @@ onMounted(charger)
 
 const enHausse = computed(() => hausses(produits.value))
 const trouves = computed(() => produits.value.filter((p) => normaliser(p.nom).includes(normaliser(recherche.value))))
+const rayons = computed(() => parRayon(produits.value))
+const groupes = computed(() => parRayon(trouves.value).filter(([r]) => !filtre.value || r === filtre.value))
+const evolution = (p) => {
+  const ecart = ecartPrix(p)?.ecart
+  return ecart ? { hausse: ecart > 0, texte: `${ecart > 0 ? '▲ +' : '▼ −'}${euros(Math.abs(ecart))} €` } : null
+}
 const pourcent = (h) => `+${((h.ecart / h.precedent.prix) * 100).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} %`
 const scanne = computed(() => code.value && produits.value.find((p) => p.code === code.value))
 const meilleur = computed(() => scanne.value && meilleurPrix(tousLesPrix(scanne.value)))
@@ -70,6 +78,11 @@ async function relier() {
   await charger()
 }
 
+async function changerRayon(p, e) {
+  await classer(p.id, e.target.value)
+  filtre.value = '' // sinon le produit disparaît de l'écran
+  await charger()
+}
 async function changerNom(p, e) {
   const nom = e.target.value.trim()
   if (nom) await renommer(p.id, nom)
@@ -95,11 +108,13 @@ async function reunir(p) {
       <div v-if="code" class="carte scanne">
         <template v-if="scanne">
           <h2>{{ scanne.nom }}</h2>
-          <p>Dernier achat : <b>{{ euros(scanne.achats[0].prix) }} €</b><small> · {{ scanne.achats[0].magasin }}, {{ jour(scanne.achats[0].date) }}</small></p>
-          <p>
-            {{ meilleur.recent ? 'Meilleur prix sur 30 jours' : 'Meilleur prix, plus ancien que 30 jours' }} :
-            <b>{{ euros(meilleur.achat.prix) }} €</b><small> · {{ meilleur.achat.magasin }}, {{ jour(meilleur.achat.date) }}{{ meilleur.achat.vu ? ', vu en rayon' : '' }}</small>
-          </p>
+          <div class="tuiles">
+            <p>Dernier achat <b>{{ euros(scanne.achats[0].prix) }} €</b><small>{{ scanne.achats[0].magasin }}, {{ jour(scanne.achats[0].date) }}</small></p>
+            <p class="bon">
+              {{ meilleur.recent ? 'Meilleur prix, 30 jours' : 'Meilleur prix, plus ancien' }}
+              <b>{{ euros(meilleur.achat.prix) }} €</b><small>{{ meilleur.achat.magasin }}, {{ jour(meilleur.achat.date) }}{{ meilleur.achat.vu ? ', vu en rayon' : '' }}</small>
+            </p>
+          </div>
           <form class="releve" @submit.prevent="noter">
             <label>Prix vu en rayon (€) <input v-model="saisie" inputmode="decimal" autocomplete="off" @input="note = ''" /></label>
             <label>Magasin <input v-model="magasin" list="magasins" placeholder="Ex. : Lidl Persan" autocomplete="off" /></label>
@@ -120,7 +135,7 @@ async function reunir(p) {
         </template>
       </div>
 
-      <h2>A augmenté depuis l'achat précédent</h2>
+      <h2>En hausse depuis l'achat précédent</h2>
       <p v-if="!enHausse.length" class="discret">Aucune hausse trouvée. Il faut avoir acheté un produit au moins deux fois.</p>
       <ul class="hausses">
         <li v-for="h in enHausse" :key="h.produit.id">
@@ -130,17 +145,28 @@ async function reunir(p) {
             {{ h.precedent.magasin }} {{ jour(h.precedent.date) }} → {{ h.autreMagasin ? h.dernier.magasin : '' }} {{ jour(h.dernier.date) }}
             <em v-if="h.autreMagasin">autre magasin</em>
           </small>
-          <small class="nombre">{{ pourcent(h) }}</small>
+          <span class="nombre"><span class="badge hausse">{{ pourcent(h) }}</span></span>
         </li>
       </ul>
 
       <h2>Tous les produits</h2>
-      <input v-model="recherche" type="search" placeholder="Chercher un produit" aria-label="Chercher un produit" />
+      <input v-model="recherche" type="search" placeholder="Chercher un produit" aria-label="Chercher un produit" @input="filtre = ''" />
+      <div class="puces" role="group" aria-label="Filtrer par rayon">
+        <button :aria-pressed="!filtre" @click="filtre = ''">Tout <small>{{ produits.length }}</small></button>
+        <button v-for="[r, l] in rayons" :key="r" :aria-pressed="filtre === r" @click="filtre = r; recherche = ''">
+          <span aria-hidden="true">{{ RAYONS[r] }}</span> {{ r }} <small>{{ l.length }}</small>
+        </button>
+      </div>
+      <p v-if="!groupes.length" class="discret">Aucun produit trouvé.</p>
+      <section v-for="[r, l] in groupes" :key="r" class="groupe">
+      <h3><span class="pastille" aria-hidden="true">{{ RAYONS[r] }}</span>{{ r }} <small>{{ l.length }}</small></h3>
       <ul class="produits">
-        <li v-for="p in trouves" :key="p.id">
+        <li v-for="p in l" :key="p.id">
           <button class="ligne" :aria-expanded="ouvert === p.id" @click="ouvert = ouvert === p.id ? null : p.id; cible = ''">
-            <span class="nom">{{ p.nom }}</span>
-            <span class="nombre">{{ euros(p.achats[0].prix) }} €</span>
+            <span class="nom">{{ p.nom }}<small>{{ p.achats[0].magasin }}, {{ jour(p.achats[0].date) }}</small></span>
+            <span class="nombre"><b>{{ euros(p.achats[0].prix) }} €</b>
+              <span v-if="evolution(p)" class="badge" :class="{ hausse: evolution(p).hausse }">{{ evolution(p).texte }}</span>
+            </span>
           </button>
           <div v-if="ouvert === p.id" class="fiche">
             <table>
@@ -153,6 +179,12 @@ async function reunir(p) {
                 </tr>
               </tbody>
             </table>
+            <label>Rayon
+              <select :value="p.rayon" @change="changerRayon(p, $event)">
+                <option v-for="(emoji, x) in RAYONS" :key="x" :value="x">{{ emoji }} {{ x }}</option>
+              </select>
+              <small v-if="p.devine">{{ p.rayon === 'À classer' ? "Rayon inconnu : choisis-le, l'appli s'en souvient." : "Deviné d'après le nom. Corrige-le si besoin." }}</small>
+            </label>
             <label>Nom <input :value="p.nom" @change="changerNom(p, $event)" /></label>
             <label>C'est le même produit que
               <select v-model="cible">
@@ -164,6 +196,7 @@ async function reunir(p) {
           </div>
         </li>
       </ul>
+      </section>
     </template>
   </section>
 </template>
