@@ -74,12 +74,14 @@ export async function produitsAvecAchats() {
   const parProduit = new Map(produits.map((p) => [p.id, { ...p, achats: [] }]))
   for (const l of lignes) {
     const { date, heure, magasin } = parTicket.get(l.ticketId)
-    parProduit.get(l.produitId)?.achats.push({ ticketId: l.ticketId, date, heure, magasin, rayon: l.rayon, quantite: l.quantite, prix: l.prix })
+    parProduit.get(l.produitId)?.achats.push({ ticketId: l.ticketId, date, heure, magasin, lu: l.lu, rayon: l.rayon, quantite: l.quantite, prix: l.prix })
   }
   return [...parProduit.values()]
     .filter((p) => p.achats.length)
     .map((p) => ({ ...p, achats: p.achats.sort((a, b) => (b.date + b.heure).localeCompare(a.date + a.heure)) }))
-    .map((p) => ({ ...p, ...rayonDe(p.nom, p.achats.find((a) => a.rayon)?.rayon, p.rayon) }))
+    .map((p) => ({ ...p, ticket: p.achats[0].lu || p.nom })) // nom imprimé, gardé même si le produit est renommé
+    // Les règles de rayon connaissent les abréviations des tickets ; le nom corrigé rattrape une photo mal lue.
+    .map((p) => ({ ...p, ...rayonDe(`${p.ticket} ${p.nom}`, p.achats.find((a) => a.rayon)?.rayon, p.rayon) }))
     .sort((a, b) => a.nom.localeCompare(b.nom, 'fr'))
 }
 
@@ -161,28 +163,50 @@ export const relierCode = (id, code) =>
     await db.produits.update(id, avecCodes([code, ...codesDe(await db.produits.get(id))]))
   })
 
-// Fichier { application: 'tickets', correspondances: { nom: [codes] } }. Ce que l'utilisateur a déjà relié est gardé.
+// Les tickets impriment tout en majuscules : un nom sans minuscule n'a pas encore été rendu lisible.
+export const nomBrut = (nom) => nom === nom.toUpperCase()
+
+// Fichier { application: 'tickets', correspondances: { nom du ticket: [codes] }, noms: { nom du ticket: nom lisible } }.
+// Ce que l'utilisateur a déjà relié ou renommé est gardé.
 export async function importerCorrespondances(json) {
-  let liste
+  let codes, noms
   try {
     const s = JSON.parse(json)
-    liste = s.application === 'tickets' && Object.entries(s.correspondances)
+    if (s.application === 'tickets') ({ correspondances: codes, noms = {} } = s)
   } catch {
-    liste = null
+    codes = null
   }
-  if (!liste || !liste.every(([, codes]) => Array.isArray(codes))) throw new Error("Ce fichier n'est pas une liste de correspondances.")
-  return db.transaction('rw', db.produits, async () => {
-    const pris = new Set((await db.produits.toArray()).flatMap(codesDe))
+  const valide = codes && noms && Object.values(codes).every(Array.isArray) && Object.values(noms).every((n) => typeof n === 'string' && n.trim())
+  if (!valide) throw new Error("Ce fichier n'est pas une liste de correspondances.")
+  return db.transaction('rw', db.produits, db.correspondances, async () => {
+    const produits = await db.produits.toArray()
+    const parCle = new Map(produits.map((p) => [p.cle, p]))
+    const parId = new Map(produits.map((p) => [p.id, p]))
+    // Un produit renommé se retrouve par le texte lu sur ses tickets.
+    const parTicket = new Map((await db.correspondances.toArray()).map((c) => [c.cle.split('|').at(-1), parId.get(c.produitId)]))
+    const pris = new Set(produits.flatMap(codesDe))
     let relies = 0
-    for (const [nom, codes] of liste) {
-      const p = await db.produits.where('cle').equals(normaliser(nom)).first()
-      const nouveaux = [...new Set(codes.map(lireCode))].filter((c) => c && !pris.has(c))
-      if (!p || !nouveaux.length) continue
-      await db.produits.update(p.id, avecCodes([...codesDe(p), ...nouveaux]))
-      nouveaux.forEach((c) => pris.add(c))
-      relies++
+    let renommes = 0
+    for (const nom of new Set([...Object.keys(codes), ...Object.keys(noms)])) {
+      const p = parCle.get(normaliser(nom)) ?? parTicket.get(normaliser(nom))
+      if (!p) continue
+      const nouveaux = [...new Set((codes[nom] ?? []).map(lireCode))].filter((c) => c && !pris.has(c))
+      if (nouveaux.length) {
+        await db.produits.update(p.id, avecCodes([...codesDe(p), ...nouveaux]))
+        nouveaux.forEach((c) => pris.add(c))
+        relies++
+      }
+      const lisible = noms[nom]?.trim()
+      // Deux produits du même nom verraient leurs prix se mélanger au ticket suivant.
+      const libre = lisible && [undefined, p].includes(parCle.get(normaliser(lisible)))
+      if (libre && nomBrut(p.nom) && p.nom !== lisible) {
+        await renommer(p.id, lisible)
+        parCle.set(normaliser(lisible), p)
+        p.nom = lisible
+        renommes++
+      }
     }
-    return relies
+    return { relies, renommes }
   })
 }
 

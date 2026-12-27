@@ -2,16 +2,16 @@
 import { onMounted, ref } from 'vue'
 import { euros, jour } from '../controle.js'
 import { oublierLus } from '../dossier.js'
-import { codesDe, db, exporter, importerCorrespondances, restaurer, supprimerTicket } from '../db.js'
+import { db, exporter, importerCorrespondances, nomBrut, restaurer, supprimerTicket } from '../db.js'
 
 const tickets = ref([])
 const message = ref('')
 const derniere = ref(localStorage.getItem('sauvegarde')) // date de la dernière demande
-const sansCode = ref([]) // noms des produits à faire correspondre
+const bruts = ref([]) // produits qui portent encore leur nom de ticket
 const messageCodes = ref('')
 async function charger() {
   tickets.value = await db.tickets.orderBy('date').reverse().toArray()
-  sansCode.value = (await db.produits.filter((p) => !codesDe(p).length).toArray()).map((p) => p.nom)
+  bruts.value = (await db.produits.toArray()).map((p) => p.nom).filter(nomBrut)
 }
 onMounted(charger)
 
@@ -41,7 +41,7 @@ async function choisir(e) {
   await charger()
 }
 async function partager() {
-  const text = `Mes tickets : trouve les codes-barres de ces produits.\n${sansCode.value.join('\n')}`
+  const text = `Mes tickets : trouve un nom lisible et le code-barres de ces produits.\n${bruts.value.join('\n')}`
   try {
     if (navigator.share) await navigator.share({ text })
     else {
@@ -59,8 +59,8 @@ async function importer(e) {
   e.target.value = ''
   if (!f) return
   try {
-    const n = await importerCorrespondances(await f.text())
-    messageCodes.value = n ? `${n} produit${n > 1 ? 's' : ''} relié${n > 1 ? 's' : ''} à un code-barres.` : 'Rien de nouveau dans ce fichier.'
+    const { relies, renommes } = await importerCorrespondances(await f.text())
+    messageCodes.value = relies || renommes ? `Produits renommés : ${renommes}. Produits reliés à un code-barres : ${relies}.` : 'Rien de nouveau dans ce fichier.'
   } catch (err) {
     console.error(err)
     messageCodes.value = "Ce fichier n'est pas une liste de correspondances. Rien n'a changé."
@@ -88,11 +88,11 @@ async function supprimer(t) {
     </div>
     <p role="status">{{ message }}</p>
     <template v-if="tickets.length">
-      <h2>Correspondances</h2>
-      <p>{{ sansCode.length }} produit{{ sansCode.length > 1 ? 's' : '' }} sans code-barres. Partage la liste, puis importe le fichier reçu en retour. Seuls les noms partent, sans prix, date ni magasin.</p>
+      <h2>Noms et codes-barres</h2>
+      <p>{{ bruts.length }} produit{{ bruts.length > 1 ? 's' : '' }} avec un nom de ticket à rendre lisible. Partage la liste, puis importe le fichier reçu en retour. Seuls les noms partent, sans prix, date ni magasin.</p>
       <div class="entrees">
-        <button :disabled="!sansCode.length" @click="partager">Partager les noms</button>
-        <label class="bouton">Importer les correspondances
+        <button :disabled="!bruts.length" @click="partager">Partager les noms</button>
+        <label class="bouton">Importer le fichier reçu
           <input type="file" accept="application/json,.json" class="cache" @change="importer" />
         </label>
       </div>

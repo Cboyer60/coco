@@ -1,7 +1,7 @@
 <script setup>
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { centimes, euros, jour } from '../controle.js'
-import { classer, codesDe, detacherCode, ecartPrix, fusionner, meilleurPrix, mouvements, normaliser, noterReleve, produitsAvecAchats, relierCode, renommer, tousLesPrix } from '../db.js'
+import { classer, codesDe, detacherCode, ecartPrix, fusionner, meilleurPrix, mouvements, nomBrut, normaliser, noterReleve, produitsAvecAchats, relierCode, renommer, tousLesPrix } from '../db.js'
 import { RAYONS, parRayon } from '../rayons.js'
 import { fiche, nomLisible, suggerer } from '../suggestions.js'
 import Fermer from './Fermer.vue'
@@ -29,7 +29,7 @@ const connu = ref(null) // fiche Open Food Facts du code scanné
 const proposes = computed(() => (connu.value ? suggerer(connu.value, produits.value) : []))
 // Pas proposé si un autre produit porte déjà ce nom : leurs prix se mélangeraient.
 const nomPropose = computed(() => {
-  const nom = scanne.value && connu.value && nomLisible(connu.value)
+  const nom = scanne.value && nomBrut(scanne.value.nom) && connu.value && nomLisible(connu.value)
   return nom && !produits.value.some((x) => normaliser(x.nom) === normaliser(nom)) ? nom : ''
 })
 const note = ref('') // confirmation après enregistrement
@@ -52,7 +52,7 @@ const VIDES = {
   baisses: 'Aucune baisse. Il faut avoir acheté un produit à deux prix différents dans le même magasin.',
   ecarts: 'Aucun écart. Il faut connaître le prix d\'un produit dans deux magasins.',
 }
-const trouves = computed(() => produits.value.filter((p) => normaliser(p.nom).includes(normaliser(recherche.value))))
+const trouves = computed(() => produits.value.filter((p) => normaliser(`${p.nom} ${p.ticket}`).includes(normaliser(recherche.value))))
 const groupes = computed(() => parRayon(trouves.value))
 const deplie = (r) => !!recherche.value || rayonOuvert.value === r
 const evolution = (p) => {
@@ -181,6 +181,7 @@ async function reunir(p) {
       <div v-if="code" ref="resultat" class="carte scanne" tabindex="-1" aria-label="Produit scanné">
         <template v-if="scanne">
           <header class="titre"><h2>{{ scanne.nom }}</h2><Fermer @click="code = ''" /></header>
+          <p v-if="normaliser(scanne.ticket) !== normaliser(scanne.nom)"><small>Sur le ticket : {{ scanne.ticket }}</small></p>
           <button v-if="nomPropose" type="button" class="nom-propose" @click="adopterNom">
             <span class="nom"><small>Renommer d'après Open Food Facts</small>{{ nomPropose }}</span>
           </button>
@@ -280,6 +281,7 @@ async function reunir(p) {
             <Fermer @click="$event.target.closest('dialog').close()" />
           </header>
           <div class="fiche">
+            <p v-if="normaliser(p.ticket) !== normaliser(p.nom)"><small>Sur le ticket : {{ p.ticket }}</small></p>
             <PrixProduit :produit="p" @change="charger" />
             <Nutrition v-if="p.code" :code="p.code" />
             <details>
@@ -291,7 +293,7 @@ async function reunir(p) {
               </select>
               <small v-if="p.devine">{{ p.rayon === 'À classer' ? "Rayon inconnu : choisis-le, l'appli s'en souvient." : "Deviné d'après le nom. Corrige-le si besoin." }}</small>
             </label>
-            <label>Nom <input :value="p.nom" @change="changerNom(p, $event)" /></label>
+            <label>Nom affiché <input :value="p.nom" @change="changerNom(p, $event)" /></label>
             <label>C'est le même produit que
               <select v-model="cible">
                 <option value="">Choisir…</option>

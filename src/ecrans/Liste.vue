@@ -35,7 +35,7 @@ const montres = ref(PAGE)
 const habituels = computed(() => parHabitude.value.slice(0, montres.value))
 const suggestions = computed(() => {
   const mots = saisie.value.split(/\s+/).map(normaliser).filter(Boolean)
-  return mots.length ? parFrequence.value.filter((p) => mots.every((m) => normaliser(p.nom).includes(m))).slice(0, 5) : []
+  return mots.length ? parFrequence.value.filter((p) => mots.every((m) => normaliser(`${p.nom} ${p.ticket}`).includes(m))).slice(0, 5) : []
 })
 
 async function ajouter(brut) {

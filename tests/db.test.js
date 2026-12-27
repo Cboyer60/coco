@@ -187,9 +187,29 @@ it('importe des correspondances sans toucher à ce qui est déjà relié', async
   const [x] = await db.produits.toArray()
   await relierCode(x.id, '4006381333931')
   const fichier = (correspondances) => JSON.stringify({ application: 'tickets', correspondances })
-  expect(await importerCorrespondances(fichier({ x: ['3564700004883'], Y: ['4006381333931', 'faux', '3274080005003'], ABSENT: ['59032823'] }))).toBe(2)
+  expect(await importerCorrespondances(fichier({ x: ['3564700004883'], Y: ['4006381333931', 'faux', '3274080005003'], ABSENT: ['59032823'] }))).toEqual({ relies: 2, renommes: 0 })
   const codes = Object.fromEntries((await db.produits.toArray()).map((p) => [p.nom, codesDe(p)]))
   expect(codes).toEqual({ X: ['4006381333931', '3564700004883'], Y: ['3274080005003'], Z: [] })
   await expect(importerCorrespondances('{}')).rejects.toThrow('correspondances')
   await expect(importerCorrespondances(fichier({ X: 'a' }))).rejects.toThrow('correspondances')
+})
+
+it('importe des noms lisibles, sans toucher aux noms choisis ni mélanger deux produits', async () => {
+  await importer(ticket('2026-01-01', 'A', ['BLC DINDE X4', 170], ['PH BLANC X 12', 475], ['PH BLANC,12P', 475], ['LAIT', 100]))
+  const [, , , lait] = await db.produits.toArray()
+  await renommer(lait.id, 'Mon lait')
+  const fichier = JSON.stringify({
+    application: 'tickets', correspondances: { LAIT: ['3274080005003'] },
+    noms: { 'BLC DINDE X4': 'Blanc de dinde', 'PH BLANC X 12': 'Papier toilette', 'PH BLANC,12P': 'Papier toilette', LAIT: 'Lait demi-écrémé' },
+  })
+  expect(await importerCorrespondances(fichier)).toEqual({ relies: 1, renommes: 2 })
+  expect(await importerCorrespondances(fichier)).toEqual({ relies: 0, renommes: 0 })
+  await importer(ticket('2026-01-08', 'A', ['BLC DINDE X4', 180])) // le ticket suivant retrouve le produit renommé
+  const produits = await produitsAvecAchats()
+  expect(produits.map((p) => [p.nom, p.ticket, p.rayon])).toEqual([
+    ['Blanc de dinde', 'BLC DINDE X4', 'Charcuterie et traiteur'], ['Mon lait', 'LAIT', 'Crèmerie et frais'],
+    ['Papier toilette', 'PH BLANC X 12', 'Hygiène et beauté'], ['PH BLANC,12P', 'PH BLANC,12P', 'Hygiène et beauté'],
+  ])
+  expect(produits[0].achats).toHaveLength(2)
+  await expect(importerCorrespondances(JSON.stringify({ application: 'tickets', correspondances: {}, noms: { LAIT: 3 } }))).rejects.toThrow('correspondances')
 })
