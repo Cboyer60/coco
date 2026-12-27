@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest'
 
 // pdf.js demande un navigateur
-vi.mock('../src/lecture/pdf.js', () => ({ ouvrirOcr: () => {} }));
+vi.mock('../src/lecture/pdf.js', () => ({ reconnaitre: () => {} }));
 const { inclinaison, trouverPapier } = await import('../src/lecture/photo.js')
 
 it('trouve le papier clair sur une table sombre, sans se laisser prendre par un reflet', () => {

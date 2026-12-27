@@ -1,4 +1,4 @@
-import { ouvrirOcr } from './pdf.js'
+import { reconnaitre } from './pdf.js'
 
 // Un essai par réglage, comme pour les PDF. Le recadrage peut se tromper de papier : un essai s'en passe.
 export const REGLAGES = [{ largeur: 1786, recadrer: true }, { largeur: 1488, recadrer: true }, { largeur: 1637, recadrer: true }, { largeur: 1786, recadrer: false }]
@@ -142,14 +142,13 @@ function preparer(image, { largeur, recadrer }) {
 
 // Même contrat que lirePdf : une photo par morceau du ticket, de haut en bas.
 export async function lirePhotos(fichiers, reglage, progression = () => {}) {
-  const w = await ouvrirOcr()
   const textes = []
   for (const [i, f] of fichiers.entries()) {
-    progression(i + 1, fichiers.length)
+    progression(i + 1, fichiers.length, 0)
     const image = await createImageBitmap(f)
     const canvas = preparer(image, reglage)
     image.close()
-    textes.push((await w.recognize(canvas)).data.text)
+    textes.push(await reconnaitre(canvas, (part) => progression(i + 1, fichiers.length, part)))
     liberer(canvas)
   }
   return textes

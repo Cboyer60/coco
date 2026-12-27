@@ -50,6 +50,8 @@ async function enregistrer() {
       {{ c.ok ? `Le compte est bon : ${euros(t.total)} €, ${t.nbArticles} article${t.nbArticles > 1 ? 's' : ''}.` : ecart }}
     </p>
 
+    <p v-if="t.nbArticles" class="discret">{{ c.articles }} / {{ t.nbArticles }} articles lus</p>
+
     <details :open="!c.ok || null">
       <summary>Magasin, date et total</summary>
       <div class="entete">

@@ -9,6 +9,8 @@ import Controle from './Controle.vue'
 const emit = defineEmits(['enregistre'])
 const aControler = ref([])
 const etat = ref('')
+const avancement = ref(0) // part lue du ticket en cours, de 0 à 1
+const version = __VERSION__
 const messages = ref([])
 let numero = 0
 
@@ -46,16 +48,19 @@ async function recevoir() {
 async function importer(fichiers, enPhoto) {
   if (!fichiers.length) return
   etat.value = 'Préparation…'
+  avancement.value = 0
   let pdf
   try {
     pdf = await import('../lecture/pdf.js')
     const photo = enPhoto && await import('../lecture/photo.js')
     // Un PDF est un ticket ; plusieurs photos choisies ensemble sont les morceaux d'un seul ticket.
     const tickets = enPhoto
-      ? [['Photo', () => lire(photo.REGLAGES, (r, suite) => photo.lirePhotos(fichiers, r, (p, n) => {
+      ? [['Photo', () => lire(photo.REGLAGES, (r, suite) => photo.lirePhotos(fichiers, r, (p, n, part) => {
           etat.value = `Photo ${p} sur ${n}${suite}`
+          avancement.value = (p - 1 + part) / n
         }))]]
-      : fichiers.map((f, i) => [f.name, () => lire(pdf.LARGEURS, (l, suite) => pdf.lirePdf(f, l, (p, n) => {
+      : fichiers.map((f, i) => [f.name, () => lire(pdf.LARGEURS, (l, suite) => pdf.lirePdf(f, l, (p, n, part) => {
+          avancement.value = (p - 1 + part) / n
           etat.value = `Ticket ${i + 1} sur ${fichiers.length}, page ${p} sur ${n}${suite}`
         }), (t) => !t.enseigne)])
     for (const [nom, lireUn] of tickets) {
@@ -86,19 +91,37 @@ function retirer(cle, enregistre) {
 
 // Les tickets en attente ne sont pas encore enregistrés : prévenir avant de fermer.
 const prevenir = (e) => aControler.value.length && e.preventDefault()
+
+// Une nouvelle version vient de s'installer : on y passe, sauf si cela ferait perdre un ticket en cours.
+const sw = navigator.serviceWorker
+let installee = !!sw?.controller
+function changerDeVersion() {
+  if (!installee) return (installee = true) // première installation : rien à recharger
+  if (!aControler.value.length && !etat.value) location.reload()
+  else messages.value.push('Nouvelle version prête. Termine ce ticket, puis ferme et rouvre l’appli.')
+}
+// Une appli installée peut rester ouverte des jours : on cherche une mise à jour à chaque retour.
+const chercherVersion = () => document.hidden || sw?.getRegistration().then((r) => r?.update()).catch(() => {}) // hors ligne
+
 onMounted(() => {
   addEventListener('beforeunload', prevenir)
+  sw?.addEventListener('controllerchange', changerDeVersion)
+  document.addEventListener('visibilitychange', chercherVersion)
   recevoir().catch((e) => {
     console.error(e)
     messages.value.push('Le ticket partagé est illisible. Choisis-le ici.')
   })
 })
-onBeforeUnmount(() => removeEventListener('beforeunload', prevenir))
+onBeforeUnmount(() => {
+  removeEventListener('beforeunload', prevenir)
+  sw?.removeEventListener('controllerchange', changerDeVersion)
+  document.removeEventListener('visibilitychange', chercherVersion)
+})
 </script>
 
 <template>
   <section>
-    <h1>Tickets</h1>
+    <h1>Tickets <small class="discret">v{{ version }}</small></h1>
     <div class="actions gauche">
       <label class="bouton principal" :class="{ inactif: etat }">
         Choisir des tickets PDF
@@ -110,6 +133,9 @@ onBeforeUnmount(() => removeEventListener('beforeunload', prevenir))
       </label>
     </div>
     <p role="status" class="etat">{{ etat }}</p>
+    <p v-if="etat" class="avancement">
+      <progress :value="avancement" aria-label="Lecture du ticket"></progress> {{ Math.round(avancement * 100) }} %
+    </p>
     <ul v-if="messages.length" class="messages">
       <li v-for="m in messages" :key="m">{{ m }}</li>
     </ul>

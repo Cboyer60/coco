@@ -1,9 +1,11 @@
 import vue from '@vitejs/plugin-vue'
 import { VitePWA } from 'vite-plugin-pwa'
 import { defineConfig } from 'vite'
+import { version } from './package.json' with { type: 'json' }
 
 export default defineConfig({
   base: './', // fonctionne aussi dans un sous-dossier, comme sur GitHub Pages
+  define: { __VERSION__: JSON.stringify(version) },
   plugins: [
     vue(),
     VitePWA({

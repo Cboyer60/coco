@@ -27,6 +27,9 @@ button:disabled, .inactif { opacity: .45; cursor: not-allowed; }
 .cache { position: absolute; width: 1px; height: 1px; min-height: 0; padding: 0; opacity: 0; overflow: hidden; }
 .discret { color: var(--discret); }
 .etat:empty { display: none; }
+.avancement { display: flex; align-items: center; gap: .6rem; }
+progress { flex: 1; accent-color: var(--accent); }
+h1 small { font-size: .9rem; font-weight: normal; }
 .messages { margin: 1rem 0; padding: .6rem .8rem; border-radius: 8px; background: var(--fond-faux); color: var(--faux); overflow-wrap: anywhere; }
 .nombre { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .nom { overflow-wrap: anywhere; }
