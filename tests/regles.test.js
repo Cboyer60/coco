@@ -20,6 +20,8 @@ describe('entête', () => {
     ["E.Leclerc L'AUTRE TEST\nCaisse Drive 100-1000 — 6 déc. 2025", "Leclerc L'Autre Test Drive", '2025-12-06', '100-1000'],
     ['E.Leclerc Site E.Leclerc\nCaisse 200-2000 —- 9 nov. 2025', 'Leclerc Site', '2025-11-09', '200-2000'],
     ['E. LECLERC AILLEURS\nCaisse 002-0002 1 mars 2025 10:20', 'Leclerc Ailleurs', '2025-03-01', '002-0002'],
+    ['E.Leclerc ®@\nE. LECLERC AILLEURS\nCaisse 002-0002 1 mars 2025', 'Leclerc Ailleurs', '2025-03-01', '002-0002'],
+    ['E.Leclerc (B)\n95000 VILLE-TEST\nCaisse 002-0002 1 mars 2025', 'Leclerc Ville-Test', '2025-03-01', '002-0002'],
     ['AUTRE\nCaisse 1-2 31 février 2026', '', '', '1-2'],
   ])('%s', (texte, magasin, date, caisse) => {
     expect(lireTicket([texte])).toMatchObject({ magasin, date, caisse })

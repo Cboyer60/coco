@@ -27,10 +27,10 @@ it('regroupe les noms coupés sur plusieurs lignes', () => {
   expect(controler(t).ok).toBe(true)
 })
 
-it('lit la mise en page large, avec colonne TVA et sans fins de ligne', () => {
+it.each([['TTC TVA', ' 1'], ['TTC', '']])('lit la mise en page large, titre « %s », sans fins de ligne', (titre, tva) => {
   const lignes = [[60, 'CENTRE E.LECLERC'], [74, '95000 VILLE-TEST'], [36, 'Caisse 001-0001 5 janvier 2025 09:15'],
-    [36, 'Ticket 05/01/25 0 00AA 00B00'], [159, 'TTC TVA'], [36, '>> BOUCHERIE LS'], [36, 'VIANDE COLIS *** 12.30 1'],
-    [36, 'SAUCE 30G'], [68, '3 X 0.60€ 1.80 1'], [29, '* JUS 1.25L 1.47 1'], [120, '----------'],
+    [36, 'Ticket 05/01/25 0 00AA 00B00'], [159, titre], [36, '>> BOUCHERIE LS'], [36, `VIANDE COLIS *** 12.30${tva}`],
+    [36, 'SAUCE 30G'], [68, `3 X 0.60€ 1.80${tva}`], [29, `* JUS 1.25L 1.47${tva}`], [120, '----------'],
     [36, 'Total 5 articles 15.57'], [36, "Bon d'achat 5.00"], [36, 'CB 10.57']]
   const mots = lignes.flatMap(([x, texte], i) => texte.split(/( )/).map((str, j) =>
     ({ str, transform: [1, 0, 0, 1, x + j * 20, 800 - 6 * i], width: str.length * 4, hasEOL: false })))

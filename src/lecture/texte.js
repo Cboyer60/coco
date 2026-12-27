@@ -1,5 +1,5 @@
 // Certains PDF Leclerc contiennent du vrai texte. Deux mises en page :
-// - large (magasin), avec une colonne TVA : une ligne par article, rendue telle quelle ;
+// - large (magasin), avec un titre de colonne « TTC » ou « TTC TVA » : une ligne par article, rendue telle quelle ;
 // - étroite (drive) : un nom y prend plusieurs lignes, on remet chaque article sur une seule.
 // '' si la page n'a pas de prix en texte.
 const PRIX = /^-?\d+[.,]\d{2}$/
@@ -30,7 +30,7 @@ export function mettreEnLignes(items) {
   }
   lignes.push(ligne)
   const pleines = lignes.filter((l) => l.x !== null && !/^\s*-+\s*$/.test(l.mots)) // sans les filets de tirets
-  if (pleines.some((l) => /TTC\s+TVA/.test(l.mots))) return pleines.map((l) => l.brut.trim()).join('\n')
+  if (pleines.some((l) => /^\s*TTC(\s+TVA)?\s*$/.test(l.mots))) return pleines.map((l) => l.brut.trim()).join('\n')
   const marge = Math.min(...pleines.map((l) => l.x))
   const debut = pleines.findIndex((l) => l.x - marge < 2) // l'entête est centré, les articles sont à gauche
   const sortie = pleines.slice(0, debut).map((l) => l.mots.trim())

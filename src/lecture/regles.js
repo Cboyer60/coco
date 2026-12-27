@@ -31,8 +31,10 @@ function lireEntete(lignes) {
   const i = lignes.findIndex((l) => /^Caisse\b/i.test(l))
   const tete = lignes.slice(0, i < 0 ? 10 : i + 2)
   const caisse = tete.join('\n').match(/^Caisse\s+(Drive\s+)?(\d+-\d+)/im)
-  const nom = tete.find((l) => /LECLERC/i.test(l))
-  let ville = nom?.replace(/^.*?LECLERC/i, '').replace(/E\.\s?LECLERC/gi, '').trim()
+  const noms = tete.filter((l) => /LECLERC/i.test(l))
+  const nom = noms[0]
+  // Le logo est lu « E.Leclerc (®) » : seul un reste avec un vrai mot est une ville.
+  let ville = noms.map((l) => l.replace(/^.*?LECLERC/i, '').replace(/E\.\s?LECLERC/gi, '').trim()).find((v) => /\p{L}{2}/u.test(v))
   if (nom && !ville) ville = tete.map((l) => l.match(/^\d{5}\s+(.+)$/)?.[1]).find(Boolean) ?? ''
   ville = (ville ?? '').toLowerCase().replace(/(^|[\s'’-])(\p{L})/gu, (_, a, b) => a + b.toUpperCase())
   return {
