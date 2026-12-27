@@ -115,6 +115,13 @@ section:has(> .scan) { padding-bottom: 4.5rem; }
 .proposes { display: grid; gap: .5rem; }
 .proposes button { width: 100%; min-height: 52px; justify-content: space-between; gap: 1rem; text-align: left; border-color: var(--accent); }
 .fiche details { width: 100%; }
+/* Fenêtre qui monte du bas. La marge est sur le contenu : toucher le dialog lui-même, c'est toucher à côté. */
+.fenetre { width: 100%; max-width: 44rem; max-height: 85dvh; margin: auto auto 0; padding: 0; border: 0; border-radius: 16px 16px 0 0; background: var(--carte); color: inherit; overscroll-behavior: contain; }
+.fenetre::backdrop { background: #17302a80; }
+.fenetre > div { padding: 0 1rem env(safe-area-inset-bottom); }
+.fenetre header { position: sticky; top: 0; display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: .8rem 0; background: var(--carte); }
+.fenetre h2 { margin: 0; overflow-wrap: anywhere; }
+:root:has(.fenetre[open]) { overflow: hidden; }
 .scanner, .scanne { display: grid; gap: .8rem; margin-top: 1rem; }
 .scanner video { width: 100%; max-height: 45vh; border-radius: 8px; background: #000; object-fit: cover; }
 .scanne p { margin: 0; }

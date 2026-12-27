@@ -11,7 +11,8 @@ const produits = ref([])
 const pret = ref(false)
 const recherche = ref('')
 const rayonOuvert = ref('')
-const ouvert = ref(null)
+const ouvert = ref(null) // produit affiché dans la fenêtre
+const p = computed(() => produits.value.find((x) => x.id === ouvert.value))
 const cible = ref('')
 const scan = ref(false)
 const code = ref('') // dernier code scanné
@@ -37,7 +38,6 @@ const vue = computed(() => choix.value || Object.keys(VUES).find((v) => bouge.va
 const COURT = 5
 const toutVoir = ref(false)
 const visibles = computed(() => bouge.value[vue.value].slice(0, toutVoir.value ? undefined : COURT))
-const detail = ref(null) // produit dont l'historique est ouvert dans « Ce qui a bougé »
 const VIDES = {
   hausses: 'Aucune hausse. Il faut avoir acheté un produit à deux prix différents dans le même magasin.',
   baisses: 'Aucune baisse. Il faut avoir acheté un produit à deux prix différents dans le même magasin.',
@@ -176,12 +176,12 @@ async function reunir(p) {
 
       <h2>Ce qui a bougé</h2>
       <div class="onglets" role="group" aria-label="Changements de prix">
-        <button v-for="(titre, v) in VUES" :key="v" :aria-pressed="vue === v" @click="choix = v; detail = null; toutVoir = false">{{ titre }} <small>{{ bouge[v].length }}</small></button>
+        <button v-for="(titre, v) in VUES" :key="v" :aria-pressed="vue === v" @click="choix = v; toutVoir = false">{{ titre }} <small>{{ bouge[v].length }}</small></button>
       </div>
       <p v-if="!bouge[vue].length" class="discret">{{ VIDES[vue] }}</p>
       <ul class="hausses">
         <li v-for="m in visibles" :key="m.produit.id">
-          <button class="ligne" :aria-expanded="detail === m.produit.id" @click="detail = detail === m.produit.id ? null : m.produit.id">
+          <button class="ligne" aria-haspopup="dialog" @click="ouvert = m.produit.id; cible = ''">
             <span class="nom">{{ m.produit.nom }}
               <small v-if="vue === 'ecarts'">Le moins cher : {{ m.magasins[0].magasin }}, {{ euros(m.magasins[0].prix) }} €</small>
               <small v-else>{{ m.dernier.magasin }}, {{ jour(m.precedent.date) }} → {{ jour(m.dernier.date) }}</small>
@@ -192,7 +192,6 @@ async function reunir(p) {
               <span class="badge" :class="{ hausse: m.ecart > 0 }">{{ pourcent(m) }}</span>
             </span>
           </button>
-          <div v-if="detail === m.produit.id" class="fiche"><PrixProduit :produit="m.produit" @change="charger" /></div>
         </li>
       </ul>
 
@@ -208,14 +207,24 @@ async function reunir(p) {
         </button>
       </h3>
       <ul v-if="deplie(r)" class="produits">
-        <li v-for="p in l" :key="p.id">
-          <button class="ligne" :aria-expanded="ouvert === p.id" @click="ouvert = ouvert === p.id ? null : p.id; cible = ''">
-            <span class="nom">{{ p.nom }}<small>{{ p.achats[0].magasin }}, {{ jour(p.achats[0].date) }}</small></span>
-            <span class="nombre"><b>{{ euros(p.achats[0].prix) }} €</b>
-              <span v-if="evolution(p)" class="badge" :class="{ hausse: evolution(p).hausse }">{{ evolution(p).texte }}</span>
+        <li v-for="x in l" :key="x.id">
+          <button class="ligne" aria-haspopup="dialog" @click="ouvert = x.id; cible = ''">
+            <span class="nom">{{ x.nom }}<small>{{ x.achats[0].magasin }}, {{ jour(x.achats[0].date) }}</small></span>
+            <span class="nombre"><b>{{ euros(x.achats[0].prix) }} €</b>
+              <span v-if="evolution(x)" class="badge" :class="{ hausse: evolution(x).hausse }">{{ evolution(x).texte }}</span>
             </span>
           </button>
-          <div v-if="ouvert === p.id" class="fiche">
+        </li>
+      </ul>
+      </section>
+
+      <dialog v-if="p" class="fenetre" aria-labelledby="titre-fenetre" @vue:mounted="({ el }) => el.showModal()" @close="ouvert = null" @click.self="$event.target.close()">
+        <div>
+          <header>
+            <h2 id="titre-fenetre">{{ p.nom }}</h2>
+            <button type="button" @click="$event.target.closest('dialog').close()">Fermer</button>
+          </header>
+          <div class="fiche">
             <PrixProduit :produit="p" @change="charger" />
             <details>
             <summary>Corriger ce produit</summary>
@@ -237,9 +246,8 @@ async function reunir(p) {
             </div>
             </details>
           </div>
-        </li>
-      </ul>
-      </section>
+        </div>
+      </dialog>
     </template>
   </section>
 </template>
