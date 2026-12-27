@@ -37,16 +37,16 @@ const mots = (s) => [...new Set(s.normalize('NFD').replace(/\p{M}/gu, '').toUppe
 const proches = (ticket, fiche) => ticket === fiche || (ticket.length > 3 && fiche.startsWith(ticket)) || (fiche.length > 4 && ticket.startsWith(fiche))
 
 const UNITES = { KG: ['g', 1000], G: ['g', 1], GR: ['g', 1], L: ['ml', 1000], CL: ['ml', 10], ML: ['ml', 1] }
-const quantites = (s) => [...s.toUpperCase().replace(/(\d),(\d)/g, '$1.$2').matchAll(/(\d+(?:\.\d+)?)\s*(KG|GR|G|CL|ML|L)\b/g)]
+const quantites = (s) => [...s.toUpperCase().replace(/(\d),(\d)/g, '$1.$2').replace(/(\d)L(\d)/g, '$1.$2L').matchAll(/(\d+(?:\.\d+)?)\s*(KG|GR|G|CL|ML|L)\b/g)]
   .map(([, n, u]) => `${Math.round(n * UNITES[u][1])}${UNITES[u][0]}`)
 
-const PART_MIN = 0.45 // part du nom du ticket à retrouver ; en dessous, les propositions sont absurdes
+const PART_MIN = 0.45 // part du nom du ticket, ou de la fiche, à retrouver ; en dessous, les propositions sont absurdes
 
 // Produits des tickets qui ressemblent le plus à la fiche, du plus au moins probable.
 export function suggerer(f, produits, max = 3) {
   const noms = produits.map((p) => mots(p.nom))
   const marque = mots(f.marque)
-  const cherches = [...mots(f.nom), ...marque]
+  const cherches = [...new Set([...mots(f.nom), ...marque])]
   const taille = quantites(f.quantite)
   // Un mot rare dans les tickets (HEPAR) compte plus qu'un mot courant (BLANC).
   const poids = (m) => Math.log(1 + noms.length / (1 + noms.filter((n) => n.includes(m)).length))
@@ -55,9 +55,12 @@ export function suggerer(f, produits, max = 3) {
       const communs = noms[i].filter((m) => cherches.some((c) => proches(m, c)))
       // La marque distingue mieux que le reste : HEPAR plutôt que EAU MINERALE.
       const somme = (l) => l.reduce((t, m) => t + poids(m) * (marque.some((c) => proches(m, c)) ? 1.5 : 1), 0)
+      // Une fiche courte (Cristaline) peut être entière dans un nom de ticket plus long (EAU SOURCE CRISTALINE).
+      const trouves = cherches.filter((c) => noms[i].some((m) => proches(m, c)))
       const part = somme(communs) / (somme(noms[i]) || 1)
+      const assez = Math.max(part, somme(trouves) / (somme(cherches) || 1)) >= PART_MIN
       const memeTaille = quantites(produit.nom).some((q) => taille.includes(q))
-      return { produit, note: part < PART_MIN ? 0 : somme(communs) * (0.5 + part) + (memeTaille ? 1.5 : 0) }
+      return { produit, note: assez ? somme(communs) * (0.5 + part) + (memeTaille ? 1.5 : 0) : 0 }
     })
     .filter((x) => x.note > 0)
     .sort((a, b) => b.note - a.note)

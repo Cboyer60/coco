@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto'
 import { beforeEach, expect, it } from 'vitest'
-import { classer, db, dejaImporte, enregistrerTicket, exporter, fusionner, meilleurPrix, mouvements, nommer, normaliser, noterReleve, produitsAvecAchats, relierCode, renommer, restaurer, retirerReleve, supprimerTicket, tousLesPrix } from '../src/db.js'
+import { classer, codesDe, db, dejaImporte, enregistrerTicket, exporter, fusionner, importerCorrespondances, meilleurPrix, mouvements, nommer, normaliser, noterReleve, produitsAvecAchats, relierCode, renommer, restaurer, retirerReleve, supprimerTicket, tousLesPrix } from '../src/db.js'
 
 let n = 0
 const ticket = (date, magasin, ...lignes) => ({
@@ -180,4 +180,16 @@ it('garde le dernier changement après un rachat au même prix', async () => {
   expect(mouvements(await produitsAvecAchats()).baisses).toMatchObject([
     { ecart: -10, precedent: { date: '2026-01-01' }, dernier: { date: '2026-01-15' } },
   ])
+})
+
+it('importe des correspondances sans toucher à ce qui est déjà relié', async () => {
+  await importer(ticket('2026-01-01', 'A', ['X', 100], ['Y', 100], ['Z', 100]))
+  const [x] = await db.produits.toArray()
+  await relierCode(x.id, '4006381333931')
+  const fichier = (correspondances) => JSON.stringify({ application: 'tickets', correspondances })
+  expect(await importerCorrespondances(fichier({ x: ['3564700004883'], Y: ['4006381333931', 'faux', '3274080005003'], ABSENT: ['59032823'] }))).toBe(2)
+  const codes = Object.fromEntries((await db.produits.toArray()).map((p) => [p.nom, codesDe(p)]))
+  expect(codes).toEqual({ X: ['4006381333931', '3564700004883'], Y: ['3274080005003'], Z: [] })
+  await expect(importerCorrespondances('{}')).rejects.toThrow('correspondances')
+  await expect(importerCorrespondances(fichier({ X: 'a' }))).rejects.toThrow('correspondances')
 })

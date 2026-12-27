@@ -1,7 +1,7 @@
 <script setup>
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { centimes, euros, jour } from '../controle.js'
-import { classer, ecartPrix, fusionner, meilleurPrix, mouvements, normaliser, noterReleve, produitsAvecAchats, relierCode, renommer, tousLesPrix } from '../db.js'
+import { classer, codesDe, detacherCode, ecartPrix, fusionner, meilleurPrix, mouvements, normaliser, noterReleve, produitsAvecAchats, relierCode, renommer, tousLesPrix } from '../db.js'
 import { RAYONS, parRayon } from '../rayons.js'
 import { fiche, nomLisible, suggerer } from '../suggestions.js'
 import Fermer from './Fermer.vue'
@@ -24,7 +24,7 @@ const magasin = ref('')
 const nomCherche = ref('') // produit à relier au code scanné
 const aRelier = computed(() => nomCherche.value.trim() && produits.value.find((p) => normaliser(p.nom) === normaliser(nomCherche.value)))
 const connu = ref(null) // fiche Open Food Facts du code scanné
-const proposes = computed(() => (connu.value ? suggerer(connu.value, produits.value.filter((p) => !p.code)) : []))
+const proposes = computed(() => (connu.value ? suggerer(connu.value, produits.value) : []))
 // Pas proposé si un autre produit porte déjà ce nom : leurs prix se mélangeraient.
 const nomPropose = computed(() => {
   const nom = scanne.value && connu.value && nomLisible(connu.value)
@@ -59,7 +59,7 @@ const evolution = (p) => {
   return { hausse: c.ecart > 0, texte: `${c.ecart > 0 ? '▲ +' : '▼ −'}${euros(Math.abs(c.ecart))} €` }
 }
 const pourcent = (m) => `${m.ecart > 0 ? '+' : '−'}${(Math.abs(m.ecart / m.precedent.prix) * 100).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} %`
-const scanne = computed(() => code.value && produits.value.find((p) => p.code === code.value))
+const scanne = computed(() => code.value && produits.value.find((p) => codesDe(p).includes(code.value)))
 const meilleur = computed(() => scanne.value && meilleurPrix(tousLesPrix(scanne.value)))
 const comparaison = computed(() => {
   if (!Number.isInteger(vu.value) || !scanne.value) return ''
@@ -112,6 +112,10 @@ async function relier(produit) {
   await charger()
 }
 
+async function detacher() {
+  await detacherCode(code.value)
+  await charger()
+}
 async function adopterNom() {
   const { id, rayon } = scanne.value
   const nom = nomPropose.value
@@ -187,6 +191,7 @@ async function reunir(p) {
           </form>
         </template>
         <Nutrition :code="code" />
+        <button v-if="scanne" type="button" class="lien" @click="detacher">Ce n'est pas ce produit</button>
         <button type="button" @click="scanner">Scanner un autre produit</button>
       </div>
 

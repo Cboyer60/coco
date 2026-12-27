@@ -2,7 +2,7 @@ import { expect, it } from 'vitest'
 import { nomLisible, suggerer, trouverFiche } from '../src/suggestions.js'
 
 const base = '111\tCarottes\tNotre Jardin\t265 g\tA\t24\t0.3\t\t3.4\t3.2\t2.6\t0.5\t0.55\n222\tEau minérale\tHépar\t1 l\n2223\tLait\t\t'
-const produits = ['CAROTTES EF 1/2 NOTRE JARDIN', 'CAROTTES 3X130G PNE', 'LENTILLES 1/2 NOTRE JARDIN', 'HEPAR PET 6X1L', 'LARDONS VOLAIL.FUMES 2X75G', 'BEURRE DOUX 250G', 'BEURRE DOUX 500G'].map((nom) => ({ nom }))
+const produits = ['CAROTTES EF 1/2 NOTRE JARDIN', 'CAROTTES 3X130G PNE', 'LENTILLES 1/2 NOTRE JARDIN', 'HEPAR PET 6X1L', 'LARDONS VOLAIL.FUMES 2X75G', 'BEURRE DOUX 250G', 'BEURRE DOUX 500G', 'EAU SOURCE CRISTALINE 6X1L5', 'EAU MINER NATUR GAZ,DIE,1.25L'].map((nom) => ({ nom }))
 const noms = (f) => suggerer({ nom: '', marque: '', quantite: '', ...f }, produits).map((p) => p.nom)
 
 it('trouve la fiche par le code exact', () => {
@@ -14,7 +14,8 @@ it('trouve la fiche par le code exact', () => {
 
 it('propose les produits les plus proches', () => {
   expect(noms({ nom: 'Carottes', marque: 'Notre Jardin' })[0]).toBe('CAROTTES EF 1/2 NOTRE JARDIN')
-  expect(noms({ nom: 'Eau minérale', marque: 'Hépar' })).toEqual(['HEPAR PET 6X1L'])
+  expect(noms({ nom: 'Eau minérale', marque: 'Hépar' })[0]).toBe('HEPAR PET 6X1L')
+  expect(noms({ nom: 'Cristaline', marque: 'Cristaline', quantite: '1500 ml' })).toEqual(['EAU SOURCE CRISTALINE 6X1L5']) // fiche plus courte que le ticket
   expect(noms({ nom: 'Allumettes de volaille fumées' })).toEqual(['LARDONS VOLAIL.FUMES 2X75G']) // mot abrégé
   expect(noms({ nom: 'Beurre doux', quantite: '500 g' })[0]).toBe('BEURRE DOUX 500G') // départagé par la taille
 })

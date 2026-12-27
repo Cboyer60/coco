@@ -1,3 +1,4 @@
+import { lireCode } from './code.js'
 import Dexie from 'dexie'
 import { controler } from './controle.js'
 import { rayonDe } from './rayons.js'
@@ -147,12 +148,43 @@ export const renommer = (id, nom) => db.produits.update(id, { nom: nom.trim(), c
 
 export const classer = (id, rayon) => db.produits.update(id, { rayon })
 
-// Un code-barres désigne un seul produit.
+// Un produit peut porter plusieurs codes-barres (lot, bouteille seule) ; un code désigne un seul produit.
+export const codesDe = (p) => [p.code, ...(p.codes ?? [])].filter(Boolean)
+const avecCodes = ([code = '', ...codes]) => ({ code, codes })
+
+export const detacherCode = (code) =>
+  db.produits.filter((p) => codesDe(p).includes(code)).modify((p) => Object.assign(p, avecCodes(codesDe(p).filter((c) => c !== code))))
+
 export const relierCode = (id, code) =>
   db.transaction('rw', db.produits, async () => {
-    await db.produits.filter((p) => p.code === code).modify({ code: '' })
-    await db.produits.update(id, { code })
+    await detacherCode(code)
+    await db.produits.update(id, avecCodes([code, ...codesDe(await db.produits.get(id))]))
   })
+
+// Fichier { application: 'tickets', correspondances: { nom: [codes] } }. Ce que l'utilisateur a déjà relié est gardé.
+export async function importerCorrespondances(json) {
+  let liste
+  try {
+    const s = JSON.parse(json)
+    liste = s.application === 'tickets' && Object.entries(s.correspondances)
+  } catch {
+    liste = null
+  }
+  if (!liste || !liste.every(([, codes]) => Array.isArray(codes))) throw new Error("Ce fichier n'est pas une liste de correspondances.")
+  return db.transaction('rw', db.produits, async () => {
+    const pris = new Set((await db.produits.toArray()).flatMap(codesDe))
+    let relies = 0
+    for (const [nom, codes] of liste) {
+      const p = await db.produits.where('cle').equals(normaliser(nom)).first()
+      const nouveaux = [...new Set(codes.map(lireCode))].filter((c) => c && !pris.has(c))
+      if (!p || !nouveaux.length) continue
+      await db.produits.update(p.id, avecCodes([...codesDe(p), ...nouveaux]))
+      nouveaux.forEach((c) => pris.add(c))
+      relies++
+    }
+    return relies
+  })
+}
 
 export const fusionner = (source, cible) =>
   db.transaction('rw', db.lignes, db.correspondances, db.liste, db.produits, async () => {
@@ -160,7 +192,7 @@ export const fusionner = (source, cible) =>
     for (const t of [db.lignes, db.correspondances, db.liste])
       await t.where('produitId').equals(source).modify({ produitId: cible })
     const [s, c] = await db.produits.bulkGet([source, cible])
-    if (s?.code && !c.code) await db.produits.update(cible, { code: s.code })
+    if (s) await db.produits.update(cible, avecCodes([...codesDe(c), ...codesDe(s)]))
     if (s?.rayon && !c.rayon) await db.produits.update(cible, { rayon: s.rayon })
     if (s?.releves) await db.produits.update(cible, { releves: [...(c.releves ?? []), ...s.releves] })
     await db.produits.delete(source)
@@ -187,7 +219,7 @@ export async function restaurer(json) {
     const tickets = new Set(d.tickets.map((x) => x?.id))
     const produits = new Set(d.produits.map((x) => x?.id))
     valide = d.tickets.every((t) => typeof t?.date === 'string' && typeof t.magasin === 'string')
-      && d.produits.every((p) => typeof p?.nom === 'string' && (p.releves === undefined || (Array.isArray(p.releves)
+      && d.produits.every((p) => typeof p?.nom === 'string' && (p.codes === undefined || Array.isArray(p.codes)) && (p.releves === undefined || (Array.isArray(p.releves)
         && p.releves.every((r) => typeof r?.date === 'string' && typeof r.magasin === 'string' && Number.isInteger(r.prix)))))
       && d.lignes.every((l) => tickets.has(l?.ticketId) && (l.produitId === null || produits.has(l.produitId))
         && Number.isInteger(l.prix) && Number.isInteger(l.quantite))
