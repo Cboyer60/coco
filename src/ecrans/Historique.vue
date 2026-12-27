@@ -21,6 +21,8 @@ const code = ref('') // dernier code scanné
 const saisie = ref('') // prix vu en rayon, tel que tapé
 const vu = computed(() => centimes(saisie.value))
 const magasin = ref('')
+const prixLus = ref([]) // prix trouvés sur la photo de l'étiquette
+const lecture = ref('') // état de cette lecture
 const nomCherche = ref('') // produit à relier au code scanné
 const aRelier = computed(() => nomCherche.value.trim() && produits.value.find((p) => normaliser(p.nom) === normaliser(nomCherche.value)))
 const connu = ref(null) // fiche Open Food Facts du code scanné
@@ -84,7 +86,30 @@ async function noter() {
   magasin.value = lieu // reste proposé pour le produit suivant
   note.value = `Enregistré : ${euros(vu.value)} € à ${lieu}. ${phrase}`
   saisie.value = ''
+  prixLus.value = []
+  lecture.value = ''
   await charger()
+}
+async function photographierPrix(e) {
+  const [fichier] = e.target.files
+  e.target.value = ''
+  if (!fichier) return
+  const pour = code.value
+  saisie.value = '' // sinon l'ancien prix passerait pour celui de la photo
+  prixLus.value = []
+  note.value = ''
+  lecture.value = 'Lecture du prix…'
+  let lus = []
+  try {
+    const { lireEtiquette } = await import('../lecture/etiquette.js')
+    lus = await lireEtiquette(fichier)
+  } catch (err) {
+    console.error(err)
+  }
+  if (code.value !== pour) return // un autre produit a été scanné entre-temps
+  prixLus.value = lus.slice(0, 4)
+  if (lus.length) saisie.value = euros(lus[0])
+  lecture.value = lus.length ? 'Prix lu sur la photo : vérifie-le.' : 'Prix illisible. Reprends la photo de plus près, ou tape le prix.'
 }
 const resultat = ref(null)
 function scanner() {
@@ -99,6 +124,8 @@ async function codeLu(c) {
   code.value = c
   cible.value = ''
   saisie.value = ''
+  prixLus.value = []
+  lecture.value = ''
   nomCherche.value = ''
   connu.value = null
   await nextTick()
@@ -165,6 +192,13 @@ async function reunir(p) {
             </p>
           </div>
           <form class="releve" @submit.prevent="noter">
+            <label class="bouton" :class="{ inactif: lecture === 'Lecture du prix…' }">Photographier l'étiquette
+              <input type="file" accept="image/*" capture="environment" class="cache" :disabled="lecture === 'Lecture du prix…'" @change="photographierPrix" />
+            </label>
+            <p role="status" class="etat">{{ lecture }}</p>
+            <div v-if="prixLus.length > 1" class="puces" role="group" aria-label="Prix lus sur la photo">
+              <button v-for="c in prixLus" :key="c" type="button" :aria-pressed="vu === c" @click="saisie = euros(c)">{{ euros(c) }} €</button>
+            </div>
             <label>Prix vu en rayon (€) <input v-model="saisie" inputmode="decimal" autocomplete="off" @input="note = ''" /></label>
             <label>Magasin <input v-model="magasin" list="magasins" placeholder="Ex. : Lidl Persan" autocomplete="off" /></label>
             <datalist id="magasins"><option v-for="m in connus" :key="m" :value="m"></option></datalist>

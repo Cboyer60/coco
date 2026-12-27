@@ -80,7 +80,6 @@ summary { cursor: pointer; padding: .6rem 0; }
 caption { text-align: left; font-weight: 600; padding-bottom: .2rem; }
 .puces { display: flex; gap: .5rem; overflow-x: auto; margin: .8rem -1rem; padding: .2rem 1rem; scrollbar-width: none; }
 .puces button { flex: none; gap: .4rem; border-radius: 22px; white-space: nowrap; }
-.court { max-width: 11rem; overflow: hidden; text-overflow: ellipsis; }
 .puces [aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: var(--sur-accent); font-weight: 600; }
 .puces [aria-pressed=true] small { color: inherit; }
 .groupe { margin-top: .6rem; }
@@ -135,15 +134,27 @@ section:has(> .scan) { padding-bottom: 4.5rem; }
 .releve { display: grid; gap: .8rem; }
 .vu { margin-left: .5rem; padding: 0 .6rem; font-size: .85rem; color: var(--discret); }
 .ajout { display: flex; gap: .6rem; }
-.estime { font-size: 1.1rem; }
 .courses small { display: block; }
-.courses li { display: grid; grid-template-columns: 1fr 44px 1.6rem 44px; gap: .3rem; align-items: center; padding: .3rem 0; border-top: 1px solid var(--trait); }
-.courses label { display: flex; align-items: center; gap: .7rem; min-height: 44px; cursor: pointer; }
-.courses input { width: 1.4rem; min-height: 1.4rem; flex: none; accent-color: var(--accent); }
-.courses li > button { padding: 0; }
-.courses .quantite { text-align: center; }
+.courses li { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; border-top: 1px solid var(--trait); }
+.courses label { flex: 1; display: flex; align-items: center; gap: .8rem; min-height: 56px; padding: .3rem 0; cursor: pointer; }
+.courses input { width: 1.6rem; min-height: 1.6rem; flex: none; accent-color: var(--accent); }
+.quantite { min-width: 48px; padding: 0 .5rem; font-variant-numeric: tabular-nums; }
+.reglage { flex-basis: 100%; display: flex; justify-content: flex-end; gap: .5rem; padding-bottom: .6rem; }
+.reglage button { min-width: 48px; }
 .courses .fait .nom { text-decoration: line-through; color: var(--discret); }
-.retirer-pris { margin-top: 1rem; }
+.bilan { display: grid; gap: .5rem; margin-top: 1rem; }
+.bilan p { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .3rem 1rem; margin: 0; }
+.bilan progress { width: 100%; }
+.bilan .actions { margin-top: .3rem; }
+.bilan .actions button { flex: 1; }
+.panier { margin-top: 1rem; }
+.habituels, .deux { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
+.habituels button { flex-direction: column; align-items: flex-start; justify-content: space-between; min-height: 72px; text-align: left; font-size: .9rem; line-height: 1.25; }
+.habituels .nom { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.deux > * { min-height: 52px; text-align: center; }
+.propositions { margin-top: .4rem; border: 1px solid var(--trait); border-radius: 12px; background: var(--carte); overflow: hidden; }
+.propositions button { width: 100%; min-height: 48px; justify-content: space-between; gap: 1rem; border: 0; border-radius: 0; text-align: left; }
+.propositions li + li { border-top: 1px solid var(--trait); }
 .tickets li { display: grid; grid-template-columns: 1fr auto auto; gap: .8rem; align-items: center; padding: .5rem 0; border-top: 1px solid var(--trait); }
 
 @media (max-width: 34rem) {

@@ -18,18 +18,17 @@ function dessiner(source, zone, largeur, hauteur, angle = 0) {
   return canvas
 }
 
-const liberer = (canvas) => { canvas.width = canvas.height = 0 } // Safari libère mal la mémoire des canvas
+export const liberer = (canvas) => { canvas.width = canvas.height = 0 } // Safari libère mal la mémoire des canvas
 
-function gris(canvas) {
+export function gris(canvas) {
   const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height)
   const g = new Uint8Array(data.length / 4)
   for (let i = 0, j = 0; i < g.length; i++, j += 4) g[i] = (data[j] * 77 + data[j + 1] * 150 + data[j + 2] * 29) >> 8
   return g
 }
 
-// Plus grande zone claire de l'image, en fractions de l'image. null si rien ne ressort.
-export function trouverPapier(g, l, h) {
-  // Seuil d'Otsu : sépare au mieux le clair du sombre.
+// Seuil d'Otsu : sépare au mieux le clair du sombre.
+export function otsu(g) {
   const histo = new Array(256).fill(0)
   for (const v of g) histo[v]++
   const somme = histo.reduce((s, n, v) => s + n * v, 0)
@@ -44,11 +43,15 @@ export function trouverPapier(g, l, h) {
     const note = n * (g.length - n) * ecart ** 2
     if (note > meilleur) [meilleur, seuil, contraste] = [note, v, ecart]
   }
-  if (contraste < 50) return null
-  const vu = new Uint8Array(g.length)
-  let zone = null
-  for (let d = 0; d < g.length; d++) {
-    if (vu[d] || g[d] <= seuil) continue
+  return { seuil, contraste }
+}
+
+// Zones d'un seul tenant où dedans(i) est vrai : { x0, x1, y0, y1, n }.
+export function zones(dedans, l, h) {
+  const vu = new Uint8Array(l * h)
+  const trouvees = []
+  for (let d = 0; d < vu.length; d++) {
+    if (vu[d] || !dedans(d)) continue
     const z = { x0: l, x1: 0, y0: h, y1: 0, n: 0 }
     const pile = [d]
     vu[d] = 1
@@ -60,11 +63,19 @@ export function trouverPapier(g, l, h) {
       z.x0 = Math.min(z.x0, x); z.x1 = Math.max(z.x1, x + 1)
       z.y0 = Math.min(z.y0, y); z.y1 = Math.max(z.y1, y + 1)
       for (const [ok, k] of [[x > 0, i - 1], [x < l - 1, i + 1], [y > 0, i - l], [y < h - 1, i + l]]) {
-        if (ok && !vu[k] && g[k] > seuil) { vu[k] = 1; pile.push(k) }
+        if (ok && !vu[k] && dedans(k)) { vu[k] = 1; pile.push(k) }
       }
     }
-    if (!zone || z.n > zone.n) zone = z
+    trouvees.push(z)
   }
+  return trouvees
+}
+
+// Plus grande zone claire de l'image, en fractions de l'image. null si rien ne ressort.
+export function trouverPapier(g, l, h) {
+  const { seuil, contraste } = otsu(g)
+  if (contraste < 50) return null
+  const zone = zones((i) => g[i] > seuil, l, h).reduce((a, b) => (b.n > (a?.n ?? 0) ? b : a), null)
   if (!zone || zone.n < g.length * 0.08) return null
   return { x: zone.x0 / l, y: zone.y0 / h, l: (zone.x1 - zone.x0) / l, h: (zone.y1 - zone.y0) / h }
 }

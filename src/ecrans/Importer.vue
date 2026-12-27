@@ -20,6 +20,7 @@ const avancement = ref(0) // part lue de tous les tickets choisis, de 0 à 1
 const version = __VERSION__
 const messages = ref([])
 let numero = 0
+const prises = ref([]) // photos du ticket en cours, de haut en bas
 
 // Le contrôle dit si la lecture est juste : sinon, on relit avec un autre réglage, on recoupe, et à défaut on garde la moins fausse.
 // lirePages reçoit de quoi convertir l'avancement d'une lecture en avancement du ticket.
@@ -47,6 +48,17 @@ function choisir(evenement, enPhoto) {
   evenement.target.value = '' // permet de rechoisir le même fichier
   vider()
   return importer(fichiers, enPhoto)
+}
+// L'appareil photo ne rend qu'une image à la fois : on les garde jusqu'à ce que le ticket soit entier.
+function prendre(evenement) {
+  prises.value.push(...evenement.target.files)
+  evenement.target.value = ''
+}
+function lirePrises() {
+  const fichiers = prises.value
+  prises.value = []
+  vider()
+  return importer(fichiers, true)
 }
 function vider() {
   messages.value = []
@@ -169,14 +181,25 @@ onBeforeUnmount(() => {
         <button class="principal" :disabled="!!etat || aControler.length > 0" @click="synchroniser(false)">Chercher les nouveaux tickets</button>
         <p class="discret">Dossier « {{ dossier.name }} » <button class="lien" :disabled="!!etat || aControler.length > 0" @click="synchroniser(true)">Changer de dossier</button></p>
       </template>
-      <label class="bouton" :class="{ principal: !dossier, inactif: etat }">
+      <label class="bouton" :class="{ principal: !dossier && !prises.length, inactif: etat }">
         Choisir des tickets PDF
         <input type="file" accept="application/pdf,.pdf" multiple class="cache" :disabled="!!etat" @change="choisir($event, false)" />
       </label>
-      <label class="bouton" :class="{ inactif: etat }">
-        Photographier un ticket
-        <input type="file" accept="image/jpeg,image/png" multiple class="cache" :disabled="!!etat" @change="choisir($event, true)" />
-      </label>
+      <div class="deux">
+        <label class="bouton" :class="{ inactif: etat }">
+          {{ prises.length ? 'Photographier la suite' : 'Photographier un ticket' }}
+          <input type="file" accept="image/*" capture="environment" class="cache" :disabled="!!etat" @change="prendre" />
+        </label>
+        <label v-if="!prises.length" class="bouton" :class="{ inactif: etat }">
+          Choisir des photos
+          <input type="file" accept="image/jpeg,image/png" multiple class="cache" :disabled="!!etat" @change="choisir($event, true)" />
+        </label>
+        <button v-else :disabled="!!etat" @click="prises = []">Recommencer</button>
+      </div>
+      <template v-if="prises.length">
+        <button class="principal" :disabled="!!etat" @click="lirePrises">Lire le ticket ({{ prises.length }} photo{{ prises.length > 1 ? 's' : '' }})</button>
+        <p class="discret">Ticket long : photographie la suite, sans répéter de ligne.</p>
+      </template>
       <button v-if="avecDossier && !dossier" :disabled="!!etat || aControler.length > 0" @click="synchroniser(false)">Choisir un dossier à synchroniser</button>
     </div>
     <p role="status" class="etat">{{ etat || info }}</p>

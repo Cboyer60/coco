@@ -7,24 +7,29 @@ GlobalWorkerOptions.workerSrc = workerPdf
 // Largeurs d'image en pixels. L'OCR ne bute pas sur les mêmes lignes selon la taille.
 export const LARGEURS = [1786, 1488, 1637]
 
-let ocr = null
-let avancer = () => {}
-const ouvrirOcr = () => {
+export function creerOcr(parametres, logger = () => {}) {
   const dossier = new URL('ocr/', document.baseURI).href
-  ocr ??= createWorker('fra', 1, {
+  return createWorker('fra', 1, {
     workerPath: `${dossier}worker.min.js`,
     corePath: `${dossier}tesseract-core-simd-lstm.wasm.js`,
     langPath: dossier.slice(0, -1),
     workerBlobURL: false,
     cacheMethod: 'none', // déjà gardé par le service worker
-    logger: (m) => m.status === 'recognizing text' && avancer(m.progress),
+    logger,
   }).then(async (w) => {
-    await w.setParameters({ tessedit_pageseg_mode: '6', preserve_interword_spaces: '1' })
+    await w.setParameters(parametres)
     return w
-  }).catch((e) => {
-    ocr = null
-    throw e
   })
+}
+
+let ocr = null
+let avancer = () => {}
+const ouvrirOcr = () => {
+  ocr ??= creerOcr({ tessedit_pageseg_mode: '6', preserve_interword_spaces: '1' }, (m) => m.status === 'recognizing text' && avancer(m.progress))
+    .catch((e) => {
+      ocr = null
+      throw e
+    })
   return ocr
 }
 
