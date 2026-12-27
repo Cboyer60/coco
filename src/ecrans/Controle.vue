@@ -1,0 +1,81 @@
+<script setup>
+import { computed, reactive, ref } from 'vue'
+import { centimes, controler, euros, jour } from '../controle.js'
+import { enregistrerTicket } from '../db.js'
+
+const props = defineProps({ ticket: { type: Object, required: true } })
+const emit = defineEmits(['fini', 'abandon'])
+// Copie de travail : l'original n'est pas modifié.
+const t = reactive(JSON.parse(JSON.stringify(props.ticket)))
+const c = computed(() => controler(t))
+const erreur = ref('')
+const occupe = ref(false)
+
+const ecart = computed(() => {
+  if (c.value.manques.length) return `À compléter : ${c.value.manques.join(', ')}.`
+  const e = []
+  if (c.value.ecart) e.push(`${euros(Math.abs(c.value.ecart))} € de ${c.value.ecart > 0 ? 'trop' : 'moins'} que le total`)
+  if (c.value.articles !== t.nbArticles) e.push(`${c.value.articles} articles au lieu de ${t.nbArticles}`)
+  return e.length ? `À corriger : ${e.join(', ')}.` : ''
+})
+
+function prix(objet, champ, evenement) {
+  objet[champ] = centimes(evenement.target.value)
+  evenement.target.value = euros(objet[champ])
+}
+function entier(objet, champ, evenement) {
+  const n = Number(evenement.target.value)
+  objet[champ] = Number.isInteger(n) && n > 0 ? n : null
+  evenement.target.value = objet[champ] ?? ''
+}
+async function enregistrer() {
+  erreur.value = ''
+  occupe.value = true
+  try {
+    await enregistrerTicket(JSON.parse(JSON.stringify(t)))
+    navigator.storage?.persist?.() // demande au navigateur de ne pas effacer les données
+    emit('fini')
+  } catch (e) {
+    erreur.value = e.message
+  } finally {
+    occupe.value = false
+  }
+}
+</script>
+
+<template>
+  <form class="carte" @submit.prevent="enregistrer">
+    <h2>{{ t.magasin || 'Magasin à préciser' }}<small v-if="t.date"> · {{ jour(t.date) }}</small></h2>
+    <p class="verdict" :class="c.ok ? 'bon' : 'faux'" role="status">
+      {{ c.ok ? `Le compte est bon : ${euros(t.total)} €, ${t.nbArticles} article${t.nbArticles > 1 ? 's' : ''}.` : ecart }}
+    </p>
+
+    <details :open="!c.ok || null">
+      <summary>Magasin, date et total</summary>
+      <div class="entete">
+        <label class="large">Magasin <input v-model="t.magasin" /></label>
+        <label>Date <input v-model="t.date" type="date" /></label>
+        <label>Total (€) <input :value="euros(t.total)" inputmode="decimal" @change="prix(t, 'total', $event)" /></label>
+        <label>Articles <input :value="t.nbArticles" inputmode="numeric" @change="entier(t, 'nbArticles', $event)" /></label>
+      </div>
+    </details>
+
+    <ul class="lignes">
+      <li v-for="(l, i) in t.lignes" :key="i">
+        <input v-model="l.texte" :aria-label="`Nom de l'article ${i + 1}`" class="nom" />
+        <input :value="l.quantite" inputmode="numeric" class="nombre quantite" :aria-label="`Quantité, ${l.texte}`" @change="entier(l, 'quantite', $event)" />
+        <span aria-hidden="true">×</span>
+        <input :value="euros(l.prix)" inputmode="decimal" class="nombre" :aria-label="`Prix unitaire, ${l.texte}`" @change="prix(l, 'prix', $event)" />
+        <span class="nombre montant">{{ euros(l.quantite * l.prix) }}</span>
+        <button type="button" class="retirer" :aria-label="`Retirer ${l.texte}`" @click="t.lignes.splice(i, 1)">×</button>
+      </li>
+    </ul>
+    <button type="button" @click="t.lignes.push({ texte: '', lu: '', quantite: 1, prix: null })">Ajouter une ligne</button>
+
+    <p v-if="erreur" class="verdict faux" role="alert">{{ erreur }}</p>
+    <div class="actions">
+      <button type="button" @click="emit('abandon')">Ignorer ce ticket</button>
+      <button class="principal" :disabled="!c.ok || occupe">Enregistrer</button>
+    </div>
+  </form>
+</template>

@@ -1,0 +1,5 @@
+node_modules
+dist
+public/ocr
+tests/prive
+.DS_Store

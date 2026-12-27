@@ -1,0 +1,27 @@
+// Montants en centimes entiers.
+export function controler(t) {
+  const somme = t.lignes.reduce((s, l) => s + l.quantite * l.prix, 0)
+  // Une remise (prix négatif) compte dans la somme, pas dans le nombre d'articles.
+  const articles = t.lignes.reduce((s, l) => s + (l.prix < 0 ? 0 : l.quantite), 0)
+  const manques = []
+  if (!t.magasin?.trim()) manques.push('le magasin')
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(t.date ?? '')) manques.push('la date')
+  if (!Number.isInteger(t.total)) manques.push('le total')
+  if (!Number.isInteger(t.nbArticles)) manques.push("le nombre d'articles")
+  if (!t.lignes.length) manques.push('les articles')
+  if (t.lignes.some((l) => !l.texte.trim())) manques.push("le nom d'un article")
+  if (t.lignes.some((l) => !Number.isInteger(l.prix) || !Number.isInteger(l.quantite) || l.quantite < 1))
+    manques.push("le prix ou la quantité d'un article")
+  const ecart = Number.isInteger(t.total) ? somme - t.total : null
+  return { somme, articles, ecart, manques, ok: !manques.length && ecart === 0 && articles === t.nbArticles }
+}
+
+export const euros = (c) =>
+  Number.isInteger(c) ? (c / 100).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : ''
+
+export function centimes(texte) {
+  const s = String(texte).replace(/[\s\u202f€]/g, '').replace('−', '-').replace(',', '.')
+  return /^-?\d+(\.\d{1,2})?$/.test(s) ? Math.round(Number(s) * 100) : null
+}
+
+export const jour = (d) => d.split('-').reverse().join('/')

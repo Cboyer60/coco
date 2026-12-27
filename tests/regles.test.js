@@ -1,0 +1,95 @@
+import { describe, expect, it } from 'vitest'
+import { lireTicket } from '../src/lecture/regles.js'
+import { centimes, controler, euros } from '../src/controle.js'
+
+const tete = `CENTRE E.LECLERC
+RUE DU TEST
+95000 VILLE-TEST
+TEL:01 00 00 00 00
+Caisse 001-0001 5 janvier 2025 09:15
+Ticket 05/01/25 0 00AA 00B00
+TTC    TVA
+`
+const lire = (...pages) => lireTicket([tete + pages[0], ...pages.slice(1)])
+
+describe('entête', () => {
+  it('lit magasin, date, heure et caisse', () => {
+    expect(lire('')).toMatchObject({ enseigne: 'Leclerc', magasin: 'Leclerc Ville-Test', date: '2025-01-05', heure: '09:15', caisse: '001-0001' })
+  })
+  it.each([
+    ["E.Leclerc L'AUTRE TEST\nCaisse Drive 100-1000 — 6 déc. 2025", "Leclerc L'Autre Test Drive", '2025-12-06', '100-1000'],
+    ['E.Leclerc Site E.Leclerc\nCaisse 200-2000 —- 9 nov. 2025', 'Leclerc Site', '2025-11-09', '200-2000'],
+    ['E. LECLERC AILLEURS\nCaisse 002-0002 1 mars 2025 10:20', 'Leclerc Ailleurs', '2025-03-01', '002-0002'],
+    ['AUTRE\nCaisse 1-2 31 février 2026', '', '', '1-2'],
+  ])('%s', (texte, magasin, date, caisse) => {
+    expect(lireTicket([texte])).toMatchObject({ magasin, date, caisse })
+  })
+})
+
+describe('lignes', () => {
+  it('lit articles, quantités, codes TVA collés et rayons', () => {
+    const t = lire(`>> EPICERIE
+SAUCE TEST 30G
+3 X 0.60€                1.80   1
+SODA TEST, ,4X1.5L                      5.211
+x JUS DE POMME 1L         1,47   L
+PLAT TEST S,0GM/BIO 450,450G
+
+2x 16.15                                                     12.30
+Total 7 articles          20.78
+CB 1234                   20.78`)
+    expect(t.lignes).toEqual([
+      { texte: 'SAUCE TEST 30G', quantite: 3, prix: 60 },
+      { texte: 'SODA TEST, ,4X1.5L', quantite: 1, prix: 521 },
+      { texte: 'JUS DE POMME 1L', quantite: 1, prix: 147 },
+      { texte: 'PLAT TEST S,0GM/BIO 450,450G', quantite: 2, prix: 615 },
+    ])
+    expect(controler(t)).toMatchObject({ somme: 2078, articles: 7, ok: true })
+  })
+  it('tolère une ponctuation parasite autour du prix', () => {
+    const t = lire('SAUCE 30G\n3 X 0.60€    1.80: 1\nFROMAGE 125G   1:25\nTotal 4 articles 3.05')
+    expect(controler(t).ok).toBe(true)
+  })
+  it('retire la ligne répétée au saut de page', () => {
+    const t = lire('A 1.00\nSOUPE 1.30', 'SOUPE 1.30\nB 2.00\nTotal 3 articles 4.30')
+    expect(t.lignes.map((l) => l.texte)).toEqual(['A', 'SOUPE', 'B'])
+  })
+  it('retire une quantité répétée seule au saut de page', () => {
+    const t = lire('COURGE 600G\n2x 2.00 4.00', '2x 2.00 4.00\nB 2.00\nTotal 3 articles 6.00')
+    expect(controler(t).ok).toBe(true)
+  })
+  it('garde un vrai doublon au saut de page si le total le demande', () => {
+    const t = lire('STEAK 9.30', 'STEAK 9.30\nB 2.00\nTotal 3 articles 20.60')
+    expect(controler(t)).toMatchObject({ articles: 3, ok: true })
+  })
+  it('compte une remise dans la somme, pas dans les articles', () => {
+    const t = lire('A 3.00\nREMISE -0.50\nTotal 1 article 2.50')
+    expect(controler(t).ok).toBe(true)
+  })
+  it("s'arrête au paiement si le total est illisible", () => {
+    const t = lire('A 3.00\nTot4l l article 3.00 E\nCB WEB 3.00\nCARTE 1234 9.99')
+    expect(t.total).toBeNull()
+    expect(JSON.stringify(t.lignes)).not.toMatch(/CB|CARTE/)
+    expect(controler(t).ok).toBe(false)
+  })
+  it('accepte un document vide', () => {
+    expect(controler(lireTicket([''])).ok).toBe(false)
+  })
+})
+
+it('refuse un écart de prix ou de nombre d’articles', () => {
+  const t = lire('A 1.00\nTotal 1 article 1.00')
+  expect(controler(t).ok).toBe(true)
+  expect(controler({ ...t, total: 101 }).ok).toBe(false)
+  expect(controler({ ...t, nbArticles: 2 }).ok).toBe(false)
+  expect(controler({ ...t, lignes: [{ texte: 'A', quantite: 1, prix: null }] }).ok).toBe(false)
+})
+
+it('convertit les montants', () => {
+  expect(centimes('6,86')).toBe(686)
+  expect(centimes('6.8 €')).toBe(680)
+  expect(centimes('-0,50')).toBe(-50)
+  expect(centimes('')).toBeNull()
+  expect(centimes('abc')).toBeNull()
+  expect(euros(680)).toBe('6,80')
+})

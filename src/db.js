@@ -1,0 +1,140 @@
+import Dexie from 'dexie'
+import { controler } from './controle.js'
+
+export const db = new Dexie('tickets')
+db.version(1).stores({
+  tickets: '++id, &cle, date',
+  lignes: '++id, ticketId, produitId',
+  produits: '++id, cle',
+  correspondances: 'cle, produitId', // enseigne + texte lu → produit
+  liste: '++id, produitId',
+})
+const TABLES = db.tables.map((t) => t.name)
+
+// L'OCR confond 0 et O : on les assimile.
+export const normaliser = (s) =>
+  s.normalize('NFD').toUpperCase().replace(/[^A-Z0-9]/g, '').replaceAll('0', 'O')
+
+const cleTicket = (t) => [t.date, t.caisse || normaliser(t.magasin), t.total].join('|')
+const cleLu = (t, l) => `${t.enseigne}|${normaliser(l.lu)}`
+
+export const dejaImporte = async (t) => (await db.tickets.where('cle').equals(cleTicket(t)).count()) > 0
+
+// Prépare un ticket lu : garde le texte de l'OCR et propose le nom déjà connu.
+export async function nommer(t) {
+  const lignes = await Promise.all(t.lignes.map(async (l) => {
+    const c = await db.correspondances.get(cleLu(t, { lu: l.texte }))
+    return { ...l, lu: l.texte, texte: (c && (await db.produits.get(c.produitId))?.nom) || l.texte }
+  }))
+  return { ...t, lignes }
+}
+
+async function produitDe(ticket, ligne) {
+  const nom = ligne.texte.trim()
+  const parNom = await db.produits.where('cle').equals(normaliser(nom)).first()
+  const lien = ligne.lu && (await db.correspondances.get(cleLu(ticket, ligne)))
+  let id = parNom?.id
+  if (!id && lien) {
+    id = lien.produitId
+    await db.produits.update(id, { nom, cle: normaliser(nom) }) // nom corrigé
+  }
+  id ??= await db.produits.add({ nom, cle: normaliser(nom) })
+  if (ligne.lu) await db.correspondances.put({ cle: cleLu(ticket, ligne), produitId: id })
+  return id
+}
+
+export async function enregistrerTicket(t) {
+  if (!controler(t).ok) throw new Error('Le ticket ne correspond pas à son total.')
+  return db.transaction('rw', db.tickets, db.lignes, db.produits, db.correspondances, async () => {
+    if (await dejaImporte(t)) throw new Error('Ce ticket est déjà enregistré.')
+    const { enseigne, magasin, date, heure, caisse, total, nbArticles } = t
+    const ticketId = await db.tickets.add({ cle: cleTicket(t), enseigne, magasin: magasin.trim(), date, heure, caisse, total, nbArticles })
+    for (const l of t.lignes) {
+      const produitId = l.prix < 0 ? null : await produitDe(t, l) // une remise n'est pas un produit
+      await db.lignes.add({ ticketId, produitId, lu: l.lu ?? '', quantite: l.quantite, prix: l.prix })
+    }
+    return ticketId
+  })
+}
+
+export const supprimerTicket = (id) =>
+  db.transaction('rw', db.tickets, db.lignes, async () => {
+    await db.lignes.where('ticketId').equals(id).delete()
+    await db.tickets.delete(id)
+  })
+
+// Produits achetés au moins une fois, avec leurs achats du plus récent au plus ancien.
+export async function produitsAvecAchats() {
+  const [tickets, lignes, produits] = await Promise.all([db.tickets.toArray(), db.lignes.toArray(), db.produits.toArray()])
+  const parTicket = new Map(tickets.map((t) => [t.id, t]))
+  const parProduit = new Map(produits.map((p) => [p.id, { ...p, achats: [] }]))
+  for (const l of lignes) {
+    const { date, heure, magasin } = parTicket.get(l.ticketId)
+    parProduit.get(l.produitId)?.achats.push({ ticketId: l.ticketId, date, heure, magasin, quantite: l.quantite, prix: l.prix })
+  }
+  return [...parProduit.values()]
+    .filter((p) => p.achats.length)
+    .map((p) => ({ ...p, achats: p.achats.sort((a, b) => (b.date + b.heure).localeCompare(a.date + a.heure)) }))
+    .sort((a, b) => a.nom.localeCompare(b.nom, 'fr'))
+}
+
+// Écart avec l'achat précédent : dans le même magasin si possible, sinon ailleurs.
+export function ecartPrix({ achats }) {
+  // Deux prix sur un même ticket : article au poids (steaks…), la comparaison n'a pas de sens.
+  if (achats.some((a) => achats.some((b) => a.ticketId === b.ticketId && a.prix !== b.prix))) return null
+  const dernier = achats[0]
+  const avant = achats.filter((a) => a.ticketId !== dernier.ticketId)
+  const precedent = avant.find((a) => a.magasin === dernier.magasin) ?? avant[0]
+  if (!precedent) return null
+  return { dernier, precedent, ecart: dernier.prix - precedent.prix, autreMagasin: precedent.magasin !== dernier.magasin }
+}
+
+export const hausses = (produits) =>
+  produits
+    .map((produit) => ({ produit, ...ecartPrix(produit) }))
+    .filter((h) => h.ecart > 0)
+    .sort((a, b) => a.autreMagasin - b.autreMagasin || b.ecart / b.precedent.prix - a.ecart / a.precedent.prix)
+
+export const renommer = (id, nom) => db.produits.update(id, { nom: nom.trim(), cle: normaliser(nom) })
+
+export const fusionner = (source, cible) =>
+  db.transaction('rw', db.lignes, db.correspondances, db.liste, db.produits, async () => {
+    if (source === cible) return
+    for (const t of [db.lignes, db.correspondances, db.liste])
+      await t.where('produitId').equals(source).modify({ produitId: cible })
+    await db.produits.delete(source)
+  })
+
+export const exporter = () =>
+  db.transaction('r', db.tables, async () => {
+    const donnees = {}
+    for (const t of TABLES) donnees[t] = await db.table(t).toArray()
+    return { application: 'tickets', version: 1, donnees }
+  })
+
+// Remplace tout. En cas d'erreur, la transaction est annulée et les données présentes sont gardées.
+export async function restaurer(json) {
+  let s
+  try {
+    s = JSON.parse(json)
+  } catch {
+    s = null
+  }
+  const d = s?.donnees
+  let valide = s?.application === 'tickets' && s.version === 1 && TABLES.every((t) => Array.isArray(d?.[t]))
+  if (valide) {
+    const tickets = new Set(d.tickets.map((x) => x?.id))
+    const produits = new Set(d.produits.map((x) => x?.id))
+    valide = d.tickets.every((t) => typeof t?.date === 'string' && typeof t.magasin === 'string')
+      && d.produits.every((p) => typeof p?.nom === 'string')
+      && d.lignes.every((l) => tickets.has(l?.ticketId) && (l.produitId === null || produits.has(l.produitId))
+        && Number.isInteger(l.prix) && Number.isInteger(l.quantite))
+  }
+  if (!valide) throw new Error("Ce fichier n'est pas une sauvegarde valide.")
+  await db.transaction('rw', db.tables, async () => {
+    for (const t of TABLES) {
+      await db.table(t).clear()
+      await db.table(t).bulkAdd(d[t])
+    }
+  })
+}
