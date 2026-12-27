@@ -129,7 +129,7 @@ onBeforeUnmount(() => {
 
 <template>
   <section>
-    <h1>Tickets <small class="discret">v{{ version }}</small></h1>
+    <h1>Tickets <small class="discret">v{{ version }} bêta</small></h1>
     <div class="actions gauche">
       <label class="bouton principal" :class="{ inactif: etat }">
         Choisir des tickets PDF
