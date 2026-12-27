@@ -1,6 +1,7 @@
 import { GlobalWorkerOptions, getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import workerPdf from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'
 import { createWorker } from 'tesseract.js'
+import { mettreEnLignes } from './texte.js'
 
 GlobalWorkerOptions.workerSrc = workerPdf
 // Largeurs d'image en pixels. L'OCR ne bute pas sur les mêmes lignes selon la taille.
@@ -36,11 +37,17 @@ export async function lirePdf(fichier, largeur, progression = () => {}) {
   const tache = getDocument({ data: new Uint8Array(await fichier.arrayBuffer()) })
   try {
     const pdf = await tache.promise
-    const w = await ouvrirOcr()
     const textes = []
     for (let i = 1; i <= pdf.numPages; i++) {
       progression(i, pdf.numPages)
       const page = await pdf.getPage(i)
+      // Le texte du PDF est exact. Aux relectures, on l'ignore : c'est qu'il n'a pas suffi.
+      const texte = largeur === LARGEURS[0] && mettreEnLignes((await page.getTextContent()).items)
+      if (texte) {
+        textes.push(texte)
+        continue
+      }
+      const w = await ouvrirOcr()
       const viewport = page.getViewport({ scale: largeur / page.getViewport({ scale: 1 }).width })
       const canvas = document.createElement('canvas')
       canvas.width = viewport.width
