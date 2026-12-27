@@ -53,7 +53,7 @@ export async function enregistrerTicket(t) {
     const ticketId = await db.tickets.add({ cle: cleTicket(t), enseigne, magasin: magasin.trim(), date, heure, caisse, total, nbArticles })
     for (const l of t.lignes) {
       const produitId = l.prix < 0 ? null : await produitDe(t, l) // une remise n'est pas un produit
-      await db.lignes.add({ ticketId, produitId, lu: l.lu ?? '', quantite: l.quantite, prix: l.prix })
+      await db.lignes.add({ ticketId, produitId, lu: l.lu ?? '', rayon: l.rayon ?? '', quantite: l.quantite, prix: l.prix })
     }
     return ticketId
   })
@@ -91,6 +91,16 @@ export function ecartPrix({ achats }) {
   return { dernier, precedent, ecart: dernier.prix - precedent.prix, autreMagasin: precedent.magasin !== dernier.magasin }
 }
 
+// Achat le moins cher des 30 derniers jours, ou de tout l'historique s'il n'y en a pas (recent: false).
+// À prix égal, le plus récent : les achats sont déjà triés.
+export function meilleurPrix(achats, aujourdhui = new Date()) {
+  const debut = new Date(aujourdhui)
+  debut.setDate(debut.getDate() - 30)
+  const recents = achats.filter((a) => a.date >= debut.toLocaleDateString('sv')) // sv : AAAA-MM-JJ
+  const achat = (recents.length ? recents : achats).reduce((m, a) => (a.prix < m.prix ? a : m))
+  return { achat, recent: recents.length > 0 }
+}
+
 export const hausses = (produits) =>
   produits
     .map((produit) => ({ produit, ...ecartPrix(produit) }))
@@ -99,11 +109,20 @@ export const hausses = (produits) =>
 
 export const renommer = (id, nom) => db.produits.update(id, { nom: nom.trim(), cle: normaliser(nom) })
 
+// Un code-barres désigne un seul produit.
+export const relierCode = (id, code) =>
+  db.transaction('rw', db.produits, async () => {
+    await db.produits.filter((p) => p.code === code).modify({ code: '' })
+    await db.produits.update(id, { code })
+  })
+
 export const fusionner = (source, cible) =>
   db.transaction('rw', db.lignes, db.correspondances, db.liste, db.produits, async () => {
     if (source === cible) return
     for (const t of [db.lignes, db.correspondances, db.liste])
       await t.where('produitId').equals(source).modify({ produitId: cible })
+    const [s, c] = await db.produits.bulkGet([source, cible])
+    if (s?.code && !c.code) await db.produits.update(cible, { code: s.code })
     await db.produits.delete(source)
   })
 

@@ -36,7 +36,7 @@ it('lit la mise en page large, avec colonne TVA et sans fins de ligne', () => {
     ({ str, transform: [1, 0, 0, 1, x + j * 20, 800 - 6 * i], width: str.length * 4, hasEOL: false })))
   const t = lireTicket([mettreEnLignes(mots)])
   expect(t).toMatchObject({ magasin: 'Leclerc Ville-Test', date: '2025-01-05', heure: '09:15', total: 1557, nbArticles: 5 })
-  expect(t.lignes).toEqual([
+  expect(t.lignes).toMatchObject([
     { texte: 'VIANDE COLIS ***', quantite: 1, prix: 1230 },
     { texte: 'SAUCE 30G', quantite: 3, prix: 60 },
     { texte: 'JUS 1.25L', quantite: 1, prix: 147 },

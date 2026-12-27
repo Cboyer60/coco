@@ -38,12 +38,13 @@ PLAT TEST S,0GM/BIO 450,450G
 2x 16.15                                                     12.30
 Total 7 articles          20.78
 CB 1234                   20.78`)
-    expect(t.lignes).toEqual([
+    expect(t.lignes).toMatchObject([
       { texte: 'SAUCE TEST 30G', quantite: 3, prix: 60 },
       { texte: 'SODA TEST, ,4X1.5L', quantite: 1, prix: 521 },
       { texte: 'JUS DE POMME 1L', quantite: 1, prix: 147 },
       { texte: 'PLAT TEST S,0GM/BIO 450,450G', quantite: 2, prix: 615 },
     ])
+    expect(t.lignes.map((l) => l.rayon)).toEqual(Array(4).fill('EPICERIE'))
     expect(controler(t)).toMatchObject({ somme: 2078, articles: 7, ok: true })
   })
   it('tolère une ponctuation parasite autour du prix', () => {

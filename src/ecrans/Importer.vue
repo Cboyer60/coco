@@ -2,6 +2,7 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { controler } from '../controle.js'
 import { dejaImporte, nommer } from '../db.js'
+import { recouper } from '../lecture/recouper.js'
 import { lireTicket } from '../lecture/regles.js'
 import { fichiersPartages } from '../partage.js'
 import Controle from './Controle.vue'
@@ -9,20 +10,27 @@ import Controle from './Controle.vue'
 const emit = defineEmits(['enregistre'])
 const aControler = ref([])
 const etat = ref('')
-const avancement = ref(0) // part lue du ticket en cours, de 0 à 1
+const avancement = ref(0) // part lue de tous les tickets choisis, de 0 à 1
 const version = __VERSION__
 const messages = ref([])
 let numero = 0
 
-// Le contrôle dit si la lecture est juste : sinon, on relit avec un autre réglage et on garde la moins fausse.
+// Le contrôle dit si la lecture est juste : sinon, on relit avec un autre réglage, on recoupe, et à défaut on garde la moins fausse.
+// lirePages reçoit de quoi convertir l'avancement d'une lecture en avancement du ticket.
 async function lire(reglages, lirePages, abandonner = () => false) {
   let meilleur
+  const lectures = []
   for (const [essai, reglage] of reglages.entries()) {
-    const ticket = lireTicket(await lirePages(reglage, essai ? ', nouvelle lecture' : ''))
+    // La première lecture suffit le plus souvent : elle remplit 80 % de la barre, les relectures se partagent le reste.
+    const part = (x) => (essai ? 0.8 + (0.2 * (essai - 1 + x)) / (reglages.length - 1) : 0.8 * x)
+    const ticket = lireTicket(await lirePages(reglage, essai ? ', vérification' : '', part))
     const { ok, ecart } = controler(ticket)
     const faute = ok ? -1 : ticket.enseigne && ticket.total !== null ? Math.abs(ecart) : Infinity
     if (!meilleur || faute < meilleur.faute) meilleur = { ticket, faute }
     if (ok || abandonner(ticket)) break
+    lectures.push(ticket)
+    const recoupe = recouper(lectures)
+    if (recoupe) return recoupe
   }
   return meilleur.ticket
 }
@@ -55,12 +63,12 @@ async function importer(fichiers, enPhoto) {
     const photo = enPhoto && await import('../lecture/photo.js')
     // Un PDF est un ticket ; plusieurs photos choisies ensemble sont les morceaux d'un seul ticket.
     const tickets = enPhoto
-      ? [['Photo', () => lire(photo.REGLAGES, (r, suite) => photo.lirePhotos(fichiers, r, (p, n, part) => {
+      ? [['Photo', () => lire(photo.REGLAGES, (r, suite, part) => photo.lirePhotos(fichiers, r, (p, n, x) => {
           etat.value = `Photo ${p} sur ${n}${suite}`
-          avancement.value = (p - 1 + part) / n
+          avancement.value = part((p - 1 + x) / n)
         }))]]
-      : fichiers.map((f, i) => [f.name, () => lire(pdf.LARGEURS, (l, suite) => pdf.lirePdf(f, l, (p, n, part) => {
-          avancement.value = (p - 1 + part) / n
+      : fichiers.map((f, i) => [f.name, () => lire(pdf.LARGEURS, (l, suite, part) => pdf.lirePdf(f, l, (p, n, x) => {
+          avancement.value = (i + part((p - 1 + x) / n)) / fichiers.length
           etat.value = `Ticket ${i + 1} sur ${fichiers.length}, page ${p} sur ${n}${suite}`
         }), (t) => !t.enseigne)])
     for (const [nom, lireUn] of tickets) {
@@ -134,7 +142,7 @@ onBeforeUnmount(() => {
     </div>
     <p role="status" class="etat">{{ etat }}</p>
     <p v-if="etat" class="avancement">
-      <progress :value="avancement" aria-label="Lecture du ticket"></progress> {{ Math.round(avancement * 100) }} %
+      <progress :value="avancement" aria-label="Lecture des tickets"></progress> {{ Math.round(avancement * 100) }} %
     </p>
     <ul v-if="messages.length" class="messages">
       <li v-for="m in messages" :key="m">{{ m }}</li>

@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto'
 import { beforeEach, expect, it } from 'vitest'
-import { db, dejaImporte, enregistrerTicket, exporter, fusionner, hausses, nommer, normaliser, produitsAvecAchats, restaurer, supprimerTicket } from '../src/db.js'
+import { db, dejaImporte, enregistrerTicket, exporter, fusionner, hausses, meilleurPrix, nommer, normaliser, produitsAvecAchats, relierCode, restaurer, supprimerTicket } from '../src/db.js'
 
 let n = 0
 const ticket = (date, magasin, ...lignes) => ({
@@ -97,4 +97,22 @@ it('refuse une sauvegarde abîmée sans rien effacer', async () => {
   for (const s of ['', '{}', 'null', '{"application":"tickets","version":1,"donnees":{}}', JSON.stringify(casse), JSON.stringify(doublon)])
     await expect(restaurer(s)).rejects.toThrow()
   expect(await exporter()).toEqual(avant)
+})
+
+it('garde un code-barres sur un seul produit, même après une réunion', async () => {
+  await importer(ticket('2026-01-01', 'A', ['X', 100], ['Y', 50], ['Z', 30]))
+  const codes = async () => Object.fromEntries((await produitsAvecAchats()).map((p) => [p.nom, p.code || '']))
+  const id = async (nom) => (await produitsAvecAchats()).find((p) => p.nom === nom).id
+  await relierCode(await id('X'), '4006381333931')
+  await relierCode(await id('Y'), '4006381333931')
+  expect(await codes()).toEqual({ X: '', Y: '4006381333931', Z: '' })
+  await fusionner(await id('Y'), await id('Z'))
+  expect(await codes()).toEqual({ X: '', Z: '4006381333931' })
+})
+
+it('trouve le meilleur prix des 30 derniers jours, sinon de tout l’historique', () => {
+  const achats = [['2026-03-30', 'A', 120], ['2026-03-10', 'B', 110], ['2026-03-01', 'C', 110], ['2026-01-05', 'D', 90]]
+    .map(([date, magasin, prix]) => ({ date, magasin, prix }))
+  expect(meilleurPrix(achats, new Date(2026, 2, 31))).toMatchObject({ achat: { magasin: 'B', prix: 110 }, recent: true })
+  expect(meilleurPrix(achats, new Date(2026, 5, 1))).toMatchObject({ achat: { magasin: 'D', prix: 90 }, recent: false })
 })

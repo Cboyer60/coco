@@ -63,7 +63,9 @@ async function enregistrer() {
     </details>
 
     <ul class="lignes">
-      <li v-for="(l, i) in t.lignes" :key="i">
+      <template v-for="(l, i) in t.lignes" :key="i">
+      <li v-if="l.rayon && l.rayon !== t.lignes[i - 1]?.rayon" class="rayon">{{ l.rayon }}</li>
+      <li>
         <input v-model="l.texte" :aria-label="`Nom de l'article ${i + 1}`" class="nom" />
         <input :value="l.quantite" inputmode="numeric" class="nombre quantite" :aria-label="`Quantité, ${l.texte}`" @change="entier(l, 'quantite', $event)" />
         <span aria-hidden="true">×</span>
@@ -71,6 +73,7 @@ async function enregistrer() {
         <span class="nombre montant">{{ euros(l.quantite * l.prix) }}</span>
         <button type="button" class="retirer" :aria-label="`Retirer ${l.texte}`" @click="t.lignes.splice(i, 1)">×</button>
       </li>
+      </template>
     </ul>
     <button type="button" @click="t.lignes.push({ texte: '', lu: '', quantite: 1, prix: null })">Ajouter une ligne</button>
 

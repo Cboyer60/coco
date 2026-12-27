@@ -49,6 +49,7 @@ nav button:focus-visible { outline-offset: -4px; }
 summary { cursor: pointer; padding: .6rem 0; }
 .lignes li { display: grid; grid-template-columns: 1fr 3rem auto 5.2rem 4.2rem 44px; gap: .35rem; align-items: center; padding: .35rem 0; border-top: 1px solid var(--trait); }
 .lignes .retirer { border: 0; background: none; padding: 0; color: var(--discret); }
+.lignes .rayon { display: block; padding: .8rem 0 .3rem; color: var(--accent); font-size: .9rem; font-weight: 600; }
 .actions { display: flex; flex-wrap: wrap; gap: .6rem; justify-content: space-between; margin-top: 1rem; }
 .actions.gauche { justify-content: flex-start; }
 .carte > .actions { position: sticky; bottom: calc(60px + env(safe-area-inset-bottom)); background: var(--carte); padding: .6rem 0; }
@@ -65,6 +66,9 @@ th { text-align: left; color: var(--discret); font-weight: 400; }
 th.nombre { text-align: right; }
 td, th { padding: .25rem 0; }
 
+.scanner, .scanne { display: grid; gap: .8rem; margin-top: 1rem; }
+.scanner video { width: 100%; max-height: 45vh; border-radius: 8px; background: #000; object-fit: cover; }
+.scanne p { margin: 0; }
 .ajout { display: flex; gap: .6rem; }
 .estime { font-size: 1.1rem; }
 .courses li { display: grid; grid-template-columns: 1fr 44px 1.6rem 44px 4.2rem; gap: .3rem; align-items: center; padding: .3rem 0; border-top: 1px solid var(--trait); }

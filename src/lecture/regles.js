@@ -52,6 +52,7 @@ export function lireTicket(pages) {
   const repetees = [] // lignes retirées car déjà vues juste avant le saut de page
   let total = null
   let nbArticles = null
+  let rayon // absent des tickets de drive
   let attente = null // libellé dont la quantité et le prix sont sur la ligne suivante
 
   lecture: for (const [p, page] of textes.entries()) {
@@ -65,8 +66,9 @@ export function lireTicket(pages) {
       }
       if (PAIEMENT.test(l)) break lecture
       if (!l) continue
-      if (l.startsWith('>>')) {
+      if (/^(>>|»)/.test(l)) {
         attente = null
+        rayon = nettoyer(l)
         continue
       }
       let ligne
@@ -88,6 +90,7 @@ export function lireTicket(pages) {
         }
         ligne = { texte: nettoyer(a[1]), quantite: 1, prix: cents(a[2]) }
       }
+      ligne.rayon = rayon
       attente = null
       if (premiere && precedente && cle(precedente.texte) === cle(ligne.texte)
         && precedente.quantite === ligne.quantite && precedente.prix === ligne.prix) {
