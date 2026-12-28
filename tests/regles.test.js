@@ -111,3 +111,31 @@ it('relève le montant payé par carte', () => {
   const lire = (cb) => lireTicket([`E.LECLERC VILLE\nCaisse 001-0001 01 janvier 2026 10:00\nLESSIVE 4.20 4\nTotal 1 article 4.80\n${cb}`]).paye
   expect([lire('CB 4.20'), lire('Bon imm 4.20')]).toEqual([420, undefined])
 })
+
+it('lit un ticket Auchan', () => {
+  const t = lireTicket([`Ruchal
+AUCHAN VILLE
+Téléphone : 01.02,03.04.05
+www. auchan. fr
+Vous avez été accueilli par SCO
+Le 02 janvier 2026 à 09:10:11
+Caisse : 12 Ticket ; 345
+Hôte(sse) : 67 _
+*AUCHAN COMPOTE POI.. 1,50
+*MARQUE PLAT ….. 2,00
+*SODA ZERO PET 1,5L 1,25
+Total 4,75 €
+TVA% TVA Net Brut
+5,50 0,25 4,50 4,75
+Reçu CARTE BANCAIRE 4,75
+TOT. ARTICLES ELIGIBLES TR 4,75
+3 Articles
+vous auriez cagnotté :0,10 Euros`])
+  expect(t).toMatchObject({ enseigne: 'Auchan', magasin: 'Auchan Ville', date: '2026-01-02', heure: '09:10', caisse: '12-345', total: 475, paye: 475, nbArticles: 3 })
+  expect(t.lignes.map((l) => [l.texte, l.prix])).toEqual([['AUCHAN COMPOTE POI', 150], ['MARQUE PLAT', 200], ['SODA ZERO PET 1,5L', 125]])
+  expect(controler(t).ok).toBe(true)
+})
+
+it('refuse une date à venir, mal lue', () => {
+  expect(lireTicket(['E.LECLERC VILLE\nCaisse 001-0001 01 janvier 2076 10:00']).date).toBe('')
+})
