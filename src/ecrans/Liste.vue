@@ -4,6 +4,8 @@ import { euros } from '../controle.js'
 import { db, normaliser, produitsConnus } from '../db.js'
 import { RAYONS, parRayon, rayonDe } from '../rayons.js'
 
+const emit = defineEmits(['ticket'])
+const finies = ref(false) // le bon moment pour demander le ticket : il est dans la main
 const produits = ref([])
 const liste = ref([])
 const saisie = ref('')
@@ -92,7 +94,9 @@ async function basculer() {
 }
 async function terminer() {
   await retirer(pris.value.map((x) => x.id))
+  finies.value = true
   if (courses.value) await basculer()
+  scrollTo(0, 0)
 }
 onMounted(() => document.addEventListener('visibilitychange', garderAllume)) // le verrou se perd quand on quitte l'appli
 onBeforeUnmount(() => {
@@ -104,7 +108,14 @@ onBeforeUnmount(() => {
 
 <template>
   <section>
-    <h1>{{ courses ? 'En magasin' : 'Liste' }}</h1>
+    <h2 v-if="courses">En magasin</h2>
+    <div v-if="finies && !courses" class="carte bilan" role="status">
+      <p>Courses finies ! Ajoute le ticket : tes prix restent à jour pour la prochaine liste.</p>
+      <div class="actions gauche">
+        <button class="principal" @click="emit('ticket')">Ajouter le ticket</button>
+        <button @click="finies = false">Plus tard</button>
+      </div>
+    </div>
     <template v-if="!courses">
       <form class="ajout" @submit.prevent="choisir(saisie)">
         <input ref="champ" v-model="saisie" placeholder="Ajouter un article" aria-label="Ajouter un article" autocomplete="off" enterkeyhint="done" />

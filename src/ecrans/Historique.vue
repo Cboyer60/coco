@@ -206,7 +206,6 @@ async function reunir(p) {
 
 <template>
   <section>
-    <h1>Prix</h1>
     <p v-if="pret && !produits.length" class="discret">Aucun prix enregistré. Ajoute un ticket dans l'onglet Tickets, ou scanne un produit en magasin.</p>
     <template v-if="pret">
       <button v-if="!scan && !code" class="principal scan" aria-label="Scanner un code-barres" @click="scanner"><Icone nom="code" />Scanner</button>

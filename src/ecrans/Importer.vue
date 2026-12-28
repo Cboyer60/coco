@@ -21,7 +21,6 @@ const info = ref('')
 const dejaLa = ref([]) // tickets déjà enregistrés, montrés dans une fenêtre
 const etat = ref('')
 const avancement = ref(0) // part lue de tous les tickets choisis, de 0 à 1
-const version = __VERSION__
 const messages = ref([])
 let numero = 0
 const prises = ref([]) // photos du ticket en cours, de haut en bas
@@ -187,7 +186,6 @@ onBeforeUnmount(() => {
 
 <template>
   <section>
-    <h1>Tickets <small class="discret">v{{ version }} bêta</small></h1>
     <div v-show="!aControler.length || etat" class="entrees">
       <template v-if="dossier">
         <button class="principal" :disabled="!!etat || aControler.length > 0" @click="synchroniser(false)">Chercher les nouveaux tickets</button>

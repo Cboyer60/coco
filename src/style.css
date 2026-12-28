@@ -15,7 +15,11 @@
 * { box-sizing: border-box; }
 body { margin: 0; overscroll-behavior-y: none; /* tirer vers le bas rechargerait l'appli et perdrait un ticket en cours */ -webkit-tap-highlight-color: transparent; background: var(--fond); color: var(--texte); font: 16px/1.45 system-ui, sans-serif; }
 main { max-width: 44rem; margin: 0 auto; padding: 1rem 1rem calc(6rem + env(safe-area-inset-bottom)); }
-h1 { position: sticky; z-index: 1; top: 0; display: flex; justify-content: space-between; align-items: baseline; margin: -1rem -1rem .6rem; padding: calc(.9rem + env(safe-area-inset-top)) 1rem .7rem; background: var(--fond); font-size: 1.5rem; }
+.barre { position: sticky; z-index: 2; top: 0; display: flex; justify-content: space-between; align-items: center; min-height: 60px; padding: env(safe-area-inset-top) max(.5rem, 50% - 22rem) 0 max(1rem, 50% - 21rem); background: var(--accent); color: var(--sur-accent); }
+.barre button { width: 48px; min-height: 48px; padding: 0; border: 0; border-radius: 50%; background: none; }
+.barre [aria-current] { background: #fff3; }
+.barre :focus-visible { outline-color: var(--sur-accent); outline-offset: -4px; }
+h1 { margin: 0; font-size: 1.35rem; }
 h2 { font-size: 1.05rem; margin: 1.5rem 0 .5rem; }
 small { color: var(--discret); font-weight: 400; }
 ul { list-style: none; margin: 0; padding: 0; }
@@ -34,7 +38,8 @@ button:disabled, .inactif { opacity: .45; cursor: not-allowed; }
 .etat:empty { display: none; }
 .avancement { display: flex; align-items: center; gap: .6rem; }
 progress { flex: 1; accent-color: var(--accent); }
-h1 small { font-size: .9rem; font-weight: normal; }
+h1 small { margin-left: .3rem; color: inherit; font-size: .8rem; font-weight: normal; }
+section > h2:first-child { margin-top: 0; }
 .entrees { display: grid; gap: .7rem; margin-bottom: 1rem; }
 .entrees p { margin: -.4rem 0 0; }
 .entrees > :is(button, .bouton):not(.tuile) { min-height: 52px; }
@@ -176,6 +181,7 @@ p.a-verifier { padding: .6rem .8rem; border-radius: 8px; }
 .releve { display: grid; gap: .8rem; }
 .vu { margin-left: .5rem; padding: 0 .6rem; font-size: .85rem; color: var(--discret); }
 .ajout { display: flex; gap: .6rem; }
+.bilan + .ajout { margin-top: 1rem; }
 .courses small { display: block; }
 .courses li { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; border-top: 1px solid var(--trait); }
 .courses label { flex: 1; display: flex; align-items: center; gap: .8rem; min-height: 56px; padding: .3rem 0; cursor: pointer; }
@@ -199,6 +205,7 @@ p.a-verifier { padding: .6rem .8rem; border-radius: 8px; }
 .propositions li + li { border-top: 1px solid var(--trait); }
 .voir { display: flex; justify-content: space-between; align-items: center; gap: .8rem; min-width: 0; padding: .4rem 0; border: 0; background: none; text-align: left; }
 .voir small { display: block; }
+.tickets .nom small { display: block; }
 .tickets li { display: grid; grid-template-columns: 1fr auto; gap: .8rem; align-items: center; padding: .5rem 0; border-top: 1px solid var(--trait); }
 
 @media (max-width: 34rem) {
@@ -208,7 +215,7 @@ p.a-verifier { padding: .6rem .8rem; border-radius: 8px; }
 
 .annonce { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin: 0 0 .5rem; padding: .6rem .8rem; border-radius: 12px; background: var(--fond-bon); }
 .annonce button { flex: none; }
-main > [role=status]:has(.annonce) { position: sticky; z-index: 3; top: .5rem; }
+main > [role=status]:has(.annonce) { position: sticky; z-index: 1; top: calc(68px + env(safe-area-inset-top)); }
 
 @media (prefers-reduced-motion: no-preference) {
   /* Opacité seule : un déplacement décalerait le bouton Scanner, fixé à l'écran. */

@@ -3,7 +3,7 @@ import { onMounted, ref } from 'vue'
 import { euros, jour } from '../controle.js'
 import { oublierLus } from '../dossier.js'
 import Fermer from './Fermer.vue'
-import { db, exporter, importerCorrespondances, lignesDe, nomBrut, normaliser, restaurer, supprimerTicket } from '../db.js'
+import { db, exporter, importerCorrespondances, lignesDe, magasinsConnus, nomBrut, normaliser, renommerMagasin, restaurer, supprimerTicket } from '../db.js'
 
 const tickets = ref([])
 const ouvert = ref(null) // ticket affiché en détail, avec ses lignes
@@ -11,7 +11,10 @@ const message = ref('')
 const derniere = ref(localStorage.getItem('sauvegarde')) // date de la dernière demande
 const bruts = ref([]) // produits qui portent encore leur nom de ticket
 const messageCodes = ref('')
+const magasins = ref([])
+const renomme = ref(null) // magasin dont on change le nom : { ancien, nom }
 async function charger() {
+  magasins.value = await magasinsConnus()
   tickets.value = await db.tickets.orderBy('date').reverse().toArray()
   bruts.value = (await db.produits.toArray()).map((p) => p.nom).filter(nomBrut)
 }
@@ -69,6 +72,14 @@ async function importer(e) {
   }
   await charger()
 }
+async function enregistrerNom() {
+  const { ancien, nom } = renomme.value
+  const deja = nom.trim() !== ancien && magasins.value.some((m) => m.nom === nom.trim())
+  if (deja && !confirm(`« ${nom.trim()} » existe déjà. Réunir les deux magasins ? Cette action ne peut pas être annulée.`)) return
+  await renommerMagasin(ancien, nom)
+  renomme.value = null
+  await charger()
+}
 const ouvrir = async (t) => { ouvert.value = { ...t, lignes: await lignesDe(t.id) } }
 async function supprimer(t) {
   if (!confirm(`Supprimer le ticket ${t.magasin} du ${jour(t.date)} ? Ses prix quitteront l'historique.`)) return
@@ -79,7 +90,6 @@ async function supprimer(t) {
 
 <template>
   <section>
-    <h1>Données</h1>
     <p>Tout est sur cet appareil, et le navigateur peut l'effacer. Garde une sauvegarde ailleurs.</p>
     <p v-if="derniere" class="discret">Dernière sauvegarde demandée le {{ jour(derniere) }}.</p>
     <p v-else-if="tickets.length" class="verdict faux">Aucune sauvegarde pour l'instant.</p>
@@ -100,6 +110,28 @@ async function supprimer(t) {
         </label>
       </div>
       <p role="status">{{ messageCodes }}</p>
+    </template>
+    <template v-if="magasins.length">
+      <h2>Magasins ({{ magasins.length }})</h2>
+      <ul class="tickets">
+        <li v-for="m in magasins" :key="m.nom">
+          <span class="nom">{{ m.nom }}<small>{{ m.tickets ? `${m.tickets} ticket${m.tickets > 1 ? 's' : ''}` : 'prix vus en rayon' }}</small></span>
+          <button :aria-label="`Renommer ${m.nom}`" aria-haspopup="dialog" @click="renomme = { ancien: m.nom, nom: m.nom }">Renommer</button>
+        </li>
+      </ul>
+      <dialog v-if="renomme" class="fenetre" aria-labelledby="titre-magasin" @vue:mounted="({ el }) => el.showModal()" @close="renomme = null" @click.self="$event.target.close()">
+        <div>
+          <header class="titre">
+            <h2 id="titre-magasin">Renommer le magasin</h2>
+            <Fermer @click="$event.target.closest('dialog').close()" />
+          </header>
+          <form class="releve" @submit.prevent="enregistrerNom">
+            <label>Nom du magasin <input v-model="renomme.nom" autocomplete="off" enterkeyhint="done" /></label>
+            <p class="discret">Change aussi ses tickets et ses prix. Les prochains suivront, si le ticket indique la ville.</p>
+            <button class="principal compris" :disabled="!renomme.nom.trim() || renomme.nom.trim() === renomme.ancien">Enregistrer</button>
+          </form>
+        </div>
+      </dialog>
     </template>
     <h2>Tickets enregistrés ({{ tickets.length }})</h2>
     <p v-if="!tickets.length" class="discret">Aucun ticket.</p>

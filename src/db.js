@@ -68,9 +68,11 @@ export async function nommer(t, lexique) {
     return { ...l, ...(propose && { propose }), lu: l.texte, texte: (c && (await db.produits.get(c.produitId))?.nom) || l.texte }
   }))
   // « Leclerc Chamely » : un magasin déjà connu, à une lettre près.
-  const magasins = t.exact ? [] : (await db.tickets.toArray()).map((x) => x.magasin)
+  // Un magasin renommé garde son nom lu : les tickets suivants prennent le nouveau. Pas « Leclerc » seul, qui peut être n'importe quelle ville.
+  const nomsConnus = (await db.tickets.orderBy('id').reverse().toArray()).flatMap((x) => [x.magasin, x.magasinLu].filter(Boolean).map((m) => ({ cle: normaliser(m), nom: x.magasin })))
+    .filter((m) => m.cle !== normaliser(t.enseigne))
   const lu = normaliser(t.magasin)
-  const magasin = magasins.find((m) => normaliser(m) === lu) ?? magasins.find((m) => presque(`MAGASIN|${normaliser(m)}`, `MAGASIN|${lu}`)) ?? t.magasin
+  const magasin = (nomsConnus.find((m) => m.cle === lu) ?? nomsConnus.find((m) => !t.exact && presque(`MAGASIN|${m.cle}`, `MAGASIN|${lu}`)))?.nom ?? t.magasin
   return { ...t, magasin, lignes }
 }
 
@@ -216,6 +218,28 @@ export function mouvements(produits) {
     .sort((a, b) => b.ecart - a.ecart)
   return { hausses: tries.filter((m) => m.ecart > 0), baisses: tries.filter((m) => m.ecart < 0), ecarts }
 }
+
+// Magasins des tickets et des prix vus en rayon : [{ nom, tickets }], par ordre alphabétique.
+export async function magasinsConnus() {
+  const [tickets, produits] = await Promise.all([db.tickets.toArray(), db.produits.toArray()])
+  const compte = new Map(produits.flatMap((p) => (p.releves ?? []).map((r) => [r.magasin, 0])))
+  for (const t of tickets) compte.set(t.magasin, (compte.get(t.magasin) ?? 0) + 1)
+  return [...compte].map(([nom, tickets]) => ({ nom, tickets })).sort((a, b) => a.nom.localeCompare(b.nom, 'fr'))
+}
+// Vers un nom déjà pris, les deux magasins n'en font plus qu'un.
+export const renommerMagasin = (ancien, saisi) =>
+  db.transaction('rw', db.tickets, db.produits, async () => {
+    const nom = saisi.trim()
+    if (!nom) throw new Error('Il manque le nom du magasin.')
+    await db.tickets.filter((t) => t.magasin === ancien).modify((t) => {
+      t.magasinLu ??= ancien
+      t.magasin = nom
+    })
+    await db.produits.filter((p) => p.releves?.some((r) => r.magasin === ancien)).modify((p) => {
+      const releves = p.releves.map((r) => (r.magasin === ancien ? { ...r, magasin: nom } : r))
+      p.releves = releves.filter((r, i) => releves.findIndex((x) => memeReleve(x, r)) === i) // un seul par magasin et par jour
+    })
+  })
 
 export const renommer = (id, nom) => db.produits.update(id, { nom: nom.trim(), cle: normaliser(nom) })
 

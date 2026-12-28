@@ -1,18 +1,33 @@
 <script setup>
 import { ref, watch } from 'vue'
 import { installation, installer, mettreAJour, nouvelleVersion } from './appli.js'
+import { db } from './db.js'
 import Donnees from './ecrans/Donnees.vue'
 import Icone from './ecrans/Icone.vue'
 import Historique from './ecrans/Historique.vue'
 import Importer from './ecrans/Importer.vue'
 import Liste from './ecrans/Liste.vue'
 
-const onglets = { importer: ['Tickets', 'ticket'], historique: ['Prix', 'prix'], liste: ['Liste', 'liste'], donnees: ['Données', 'donnees'] }
-const onglet = ref('importer')
+const version = __VERSION__
+const onglets = { liste: ['Liste', 'liste'], historique: ['Prix', 'prix'], importer: ['Tickets', 'ticket'] }
+// La liste sert plus souvent que les tickets. Mais sans ticket ni article, elle est vide : on commence par les tickets.
+const onglet = ref(location.search === '?partage' ? 'importer' : '')
+if (!onglet.value) {
+  Promise.all([db.tickets.count(), db.liste.count()])
+    .then(([t, l]) => (onglet.value ||= t || l ? 'liste' : 'importer'))
+    .catch((e) => {
+      console.error(e)
+      onglet.value ||= 'importer'
+    })
+}
 watch(onglet, () => scrollTo(0, 0), { flush: 'post' })
 </script>
 
 <template>
+  <header class="barre">
+    <h1>{{ onglets[onglet]?.[0] ?? (onglet && 'Données') }} <small>v{{ version }} bêta</small></h1>
+    <button aria-label="Données" :aria-current="onglet === 'donnees' ? 'page' : null" @click="onglet = 'donnees'"><Icone nom="reglages" /></button>
+  </header>
   <main>
     <div role="status">
       <p v-if="nouvelleVersion" class="annonce">Nouvelle version prête. <button class="principal" @click="mettreAJour">Mettre à jour</button></p>
@@ -21,7 +36,7 @@ watch(onglet, () => scrollTo(0, 0), { flush: 'post' })
     <!-- Gardé en mémoire : un ticket en cours de contrôle survit au changement d'onglet. -->
     <Importer v-show="onglet === 'importer'" @enregistre="onglet = 'historique'" />
     <Historique v-if="onglet === 'historique'" />
-    <Liste v-if="onglet === 'liste'" />
+    <Liste v-if="onglet === 'liste'" @ticket="onglet = 'importer'" />
     <Donnees v-if="onglet === 'donnees'" />
   </main>
   <nav aria-label="Écrans">

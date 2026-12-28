@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto'
 import { plusRecente } from '../src/controle.js'
 import { beforeEach, expect, it } from 'vitest'
-import { classer, codesDe, db, dejaImporte, enregistrerTicket, exporter, fixerLot, fusionner, importerCorrespondances, lignesDe, meilleurPrix, mouvements, nommer, normaliser, noterNouveau, noterReleve, produitsConnus, relierCode, renommer, restaurer, retirerReleve, supprimerTicket, tousLesPrix } from '../src/db.js'
+import { classer, codesDe, db, dejaImporte, enregistrerTicket, exporter, fixerLot, fusionner, importerCorrespondances, lignesDe, magasinsConnus, meilleurPrix, mouvements, nommer, normaliser, noterNouveau, noterReleve, produitsConnus, relierCode, renommer, renommerMagasin, restaurer, retirerReleve, supprimerTicket, tousLesPrix } from '../src/db.js'
 
 let n = 0
 const ticket = (date, magasin, ...lignes) => ({
@@ -313,4 +313,25 @@ it('propose le nom corrigé à la main, même si le premier ticket était très 
   await enregistrerTicket(premier)
   const [l] = (await nommer(ticket('2026-01-08', 'A', ['ALADE 4ERTE GRISE', 149]))).lignes
   expect(l).toMatchObject({ texte: 'ALADE 4ERTE GRISE', propose: 'SALADE VERTE GRISE' })
+})
+
+it('renomme un magasin partout, et pour les tickets suivants', async () => {
+  await importer(ticket('2026-01-01', 'Leclerc Pesran', ['X', 100]))
+  await importer(ticket('2026-01-02', 'Leclerc Persan', ['X', 120]))
+  const [{ id }] = await produitsConnus()
+  await noterReleve(id, { date: '2026-01-03', magasin: 'Leclerc Persan', prix: 90 })
+  await noterReleve(id, { date: '2026-01-03', magasin: 'Leclerc Pesran', prix: 95 })
+  await renommerMagasin('Leclerc Pesran', ' Leclerc Persan ')
+  expect(await magasinsConnus()).toEqual([{ nom: 'Leclerc Persan', tickets: 2 }])
+  const [p] = await produitsConnus()
+  expect(p.releves).toMatchObject([{ prix: 95 }]) // le dernier noté ce jour-là
+  expect(mouvements([p]).hausses).toMatchObject([{ ecart: 20 }])
+  for (const exact of [true, false]) expect((await nommer({ ...ticket('2026-01-08', 'Leclerc Pesran', ['X', 100]), exact })).magasin).toBe('Leclerc Persan')
+  await expect(renommerMagasin('Leclerc Persan', ' ')).rejects.toThrow('nom')
+})
+
+it("ne devine pas la ville d'un ticket qui ne dit que l'enseigne", async () => {
+  await importer(ticket('2026-01-01', 'Leclerc', ['X', 100]))
+  await renommerMagasin('Leclerc', 'Leclerc Persan')
+  expect((await nommer(ticket('2026-01-08', 'Leclerc', ['X', 100]))).magasin).toBe('Leclerc')
 })
