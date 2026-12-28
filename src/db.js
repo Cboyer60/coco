@@ -280,9 +280,12 @@ export const renommerMagasin = (ancien, saisi) =>
 
 // Produits du quotidien : achetés le plus souvent en magasin, une commande Drive ne dit pas ce qu'on prend en rayon.
 // Un achat de fête ou d'équipement attend d'être revenu sur 3 mois différents. Celui qui n'achète qu'au Drive garde tous ses produits.
-export function achetesSouvent(produits) {
+// magasin : seulement ce qu'on achète là, s'il a déjà un ticket. Sinon, comme sans magasin.
+export const achetesA = (produits, magasin) => produits.filter((p) => p.achats.some((a) => a.magasin === magasin))
+export function achetesSouvent(produits, magasin) {
+  const ici = (a) => a.magasin === magasin
   const enMagasin = (a) => !/\bdrive\b/i.test(a.magasin)
-  const garder = produits.some((p) => p.achats.some(enMagasin)) ? enMagasin : () => true
+  const garder = [ici, enMagasin].find((f) => produits.some((p) => p.achats.some(f))) ?? (() => true)
   const compter = (achats, champ) => new Set(achats.map(champ)).size
   const rangs = new Map()
   return produits

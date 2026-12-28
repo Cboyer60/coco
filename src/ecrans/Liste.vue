@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { euros, prixDe } from '../controle.js'
-import { achetesSouvent, db, normaliser, parMagasin, prixChez, produitsConnus } from '../db.js'
+import { achetesA, achetesSouvent, db, normaliser, parMagasin, prixChez, produitsConnus } from '../db.js'
 import { chargerMagasins, couleurDe, demanderMagasin, magasins as connus } from '../magasins.js'
 import { RAYONS, parRayon, rayonDe } from '../rayons.js'
 import Fermer from './Fermer.vue'
@@ -21,6 +21,7 @@ const message = ref('')
 const magasin = ref(localStorage.getItem('magasin-liste') ?? '')
 function voir(m) {
   magasin.value = m
+  montres.value = PAGE
   localStorage.setItem('magasin-liste', m)
 }
 // Un article sans magasin se prend n'importe où : il est dans toutes les listes.
@@ -76,8 +77,10 @@ const groupes = computed(() => parRayon(visibles.value.filter((x) => !x.coche)
   .map((x) => ({ ...x, rayon: parId.value.get(x.produitId)?.rayon ?? rayonDe(x.texte).rayon }))))
 const fois = (p) => new Set(p.achats.map((a) => a.ticketId)).size
 const dedans = computed(() => new Map(visibles.value.filter((x) => !x.coche).map((x) => [x.produitId, x.quantite])))
-const parFrequence = computed(() => [...produits.value].sort((a, b) => fois(b) - fois(a)))
-const parHabitude = computed(() => achetesSouvent(produits.value).filter((p) => !dedans.value.has(p.id)))
+// Ce qui s'achète dans le magasin affiché passe devant ; le reste se trouve toujours en le tapant.
+const dici = computed(() => new Set(achetesA(produits.value, magasin.value)))
+const parFrequence = computed(() => [...produits.value].sort((a, b) => dici.value.has(b) - dici.value.has(a) || fois(b) - fois(a)))
+const parHabitude = computed(() => achetesSouvent(produits.value, magasin.value).filter((p) => !dedans.value.has(p.id)))
 const PAGE = 8
 const montres = ref(PAGE)
 const habituels = computed(() => parHabitude.value.slice(0, montres.value))
@@ -237,7 +240,8 @@ onBeforeUnmount(() => {
       <button v-if="pris.length" class="suite" :class="{ principal: !groupes.length }" @click="terminer">Courses finies : retirer les articles pris</button>
     </template>
     <template v-if="!courses && habituels.length">
-      <h2>Achetés souvent</h2>
+      <h2>Achetés souvent{{ dici.size ? ` : ${magasin}` : '' }}</h2>
+      <p v-if="magasin && !dici.size" class="discret">Pas encore de ticket de {{ magasin }} : voici tes achats dans tous tes magasins.</p>
       <div class="habituels">
         <button v-for="p in habituels" :key="p.id" :aria-label="`Ajouter ${p.nom}`" @click="ajouter(p.nom)">
           <span class="nom">{{ p.nom }}</span><small>{{ euros(paye(p)) }} €</small>

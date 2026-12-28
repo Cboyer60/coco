@@ -347,6 +347,18 @@ it('classe les achats fréquents sans le Drive, sauf si tout vient du Drive', as
   expect(await noms()).toEqual(['PAIN', 'RIZ'])
 })
 
+it("propose ce qu'on achète dans le magasin choisi, ou partout s'il n'a pas de ticket", async () => {
+  for (const jour of ['01', '02']) await importer(ticket(`2026-01-${jour}`, 'A', ['LAIT', 100], ['RIZ', 200]))
+  await importer(ticket('2026-01-03', 'B', ['RIZ', 190], ['PAIN', 90]))
+  await importer(ticket('2026-01-04', 'B', ['PAIN', 90]))
+  await importer(ticket('2026-01-05', 'C Drive', ['SEL', 50]))
+  const noms = async (m) => achetesSouvent(await produitsConnus(), m).map((p) => p.nom)
+  expect(await noms('B')).toEqual(['PAIN', 'RIZ'])
+  expect(await noms('C Drive')).toEqual(['SEL']) // choisi exprès : le Drive compte
+  expect(await noms('Lidl')).toEqual(await noms(''))
+  expect(await noms('')).toEqual(['RIZ', 'PAIN', 'LAIT']) // à égalité, le plus récent
+})
+
 it('garde le quotidien et attend 3 mois pour un achat de fête', async () => {
   const noms = async () => achetesSouvent(await produitsConnus()).map((p) => p.nom)
   await importer(ticket('2026-11-24', 'Leclerc Persan', ['BALLOTIN LAIT', 876], ['BANANE', 100], ['POMME', 100], ['LESSIVE', 500], ['JAMBON', 300]))
