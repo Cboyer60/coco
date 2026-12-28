@@ -72,12 +72,13 @@ function lireEntete(lignes, toutes) {
   const noms = tete.filter((l) => modele?.nom.test(l) && !/www|\.\s?fr\b/i.test(l) && !ARTICLE.test(l))
   // Le logo est lu « E.Leclerc (®) » : seul un reste avec un vrai mot est une ville.
   let ville = noms.map((l) => l.replace(new RegExp(`^.*?(?:${modele.nom.source})`, 'i'), '').replace(/E\.\s?LECLERC/gi, '').trim()).find((v) => /\p{L}{2}/u.test(v))
-  if (modele && !ville) ville = tete.map((l) => l.match(/(?:^|\s)\d{5}\s+(.+)$/)?.[1]).find(Boolean) ?? ''
+  ville ??= tete.map((l) => l.match(/(?:^|\s)(?!00)\d{5}\s+(\p{L}.+)$/u)?.[1]).find(Boolean) // un code postal, pas la fin d'un Siret : « 00020 - NAF »
   ville = (ville ?? '').toLowerCase().replace(/(^|[\s'’-])(\p{L})/gu, (_, a, b) => a + b.toUpperCase())
   return {
     debut: i + 1,
     modele: modele ?? MODELES.find((m) => m.article && toutes.some((l) => m.nombre.test(l))), // sans nommer l'enseigne
     enseigne,
+    ville, // lue même sans le nom du magasin : une autre lecture peut le donner
     magasin: modele ? [enseigne, ville, /^Caisse\s+Drive\b/im.test(tete.join('\n')) && 'Drive'].filter(Boolean).join(' ') : '',
     date: lireDate(tete.join('\n')),
     heure: tete.join('\n').match(/20\d{2}\s+(?:à\s+)?(\d{2}:\d{2})\b/)?.[1] ?? '',
@@ -125,7 +126,7 @@ export function lireTicket(pages) {
       const precedente = lignes.at(-1)
       if (complete) ligne = compter(nettoyer(complete[2]), +complete[1].replace(/[Il]/g, '1'), cents(complete[3]), cents(complete[4]))
       else if (pesee && attente) {
-        const texte = nettoyer(attente.replace(/^\S\s+(x(?=[A-Z]))?/, '')) // « D *OIGNON », l'étoile parfois lue x
+        const texte = nettoyer(attente.replace(/^\S[^\p{L}\d\s]?\s+(x(?=[A-Z]))?/u, '')) // « D *OIGNON », l'étoile parfois lue x
         ligne = { texte, quantite: 1, prix: cents(pesee[4]), poids: +(pesee[1] + pesee[2]), kilo: cents(pesee[3]) }
       } else if (q && attente) {
         ligne = compter(attente, +q[1], cents(q[2]), cents(q[3]))

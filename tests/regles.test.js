@@ -192,7 +192,7 @@ it('lit un produit pesé : son nom, son poids et son prix au kilo', () => {
 B0000 Caisse 001
 T Qt Description PU TTC
 D 2x *PAIN TEST 0,80 € 1,60 €
-D xNAVET VRAC.
+D) xNAVET VRAC.
 NET 0,500 kg x 2,10 €/ka 1,05 €
 PT 0,004 kg
 2 LIGNES 3 ARTICLES
@@ -211,4 +211,12 @@ VA Taux Mt.HT Mt.TVA Mt.TTC
 NET TTC 1,60 €`])
   expect(t).toMatchObject({ enseigne: '', magasin: '', total: 160, nbArticles: 2 })
   expect(t.lignes).toEqual([expect.objectContaining({ texte: 'PAIN TEST', quantite: 2, prix: 80 })])
+})
+
+it('ne prend pas la fin du Siret pour un code postal', () => {
+  const t = lireTicket([`MARCHE FRAIS
+Siret 111 222 333 00020 - NAF 0000Z
+02/01/2026 10:11:12 N° Ticket vente 1234
+T Qt Description PU TTC`])
+  expect(t.magasin).toBe('Marché Frais')
 })

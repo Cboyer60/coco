@@ -3,7 +3,7 @@ import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { controler, euros, jour } from '../controle.js'
 import { dejaImporte, enregistrerTicket, nommer, supprimerTicket } from '../db.js'
 import { autoriser, choisirDossier, dossierConnu, marquerLus, nouveauxPdf } from '../dossier.js'
-import { enteteSur, plusProbable, recouper } from '../lecture/recouper.js'
+import { enteteSur, lireEntetes, plusProbable, recouper } from '../lecture/recouper.js'
 import { lireTicket } from '../lecture/regles.js'
 import { fichiersPartages } from '../partage.js'
 import Appareil from './Appareil.vue'
@@ -46,6 +46,7 @@ async function lire(reglages, lirePages, { abandonner = () => false, secours = [
   for (const [i, reglage] of secours.entries()) {
     const { textes } = await lirePages(reglage, ', magasin et date', (x) => (i + x) / secours.length)
     lectures.push(lireTicket(textes))
+    if (i % 2 && enteteSur(lireEntetes(lectures))) break // ils vont par deux : une date se confirme
   }
   const { enseigne, magasin, date, heure, caisse, ...reste } = recouper(lectures) ?? plusProbable(lectures)
   return { ...(trouve ?? reste), enseigne, magasin, date, heure, caisse }

@@ -4,7 +4,11 @@ import { reconnaitre } from './pdf.js'
 // Le recadrage peut se tromper de papier : un essai s'en passe.
 export const REGLAGES = [{ largeur: 1786, recadrer: true, lisser: true }, { largeur: 1637, recadrer: true }, { largeur: 1488, recadrer: true, lisser: true }, { largeur: 1786 }]
 // Remis à plat, l'en-tête d'un ticket de travers se lit bien mieux, mais les prix un peu moins : seulement si l'en-tête est incertain.
-export const SECOURS = [{ largeur: 1786, recadrer: true, lisser: true, aplati: true }, { largeur: 1786, aplati: true }]
+// Les deux derniers suivent un papier qui se relève d'un seul côté. Ils lisent moins bien les autres : seulement si les deux premiers n'ont pas suffi.
+export const SECOURS = [
+  { largeur: 1786, recadrer: true, lisser: true, aplati: true }, { largeur: 1786, aplati: true },
+  { largeur: 1786, recadrer: true, lisser: true, aplati: 'courbe' }, { largeur: 1488, recadrer: true, lisser: true, aplati: 'courbe' },
+]
 const HAUTEUR_MAX = 6000 // un canvas de plus de 16 Mpx échoue sur iPhone
 
 function dessiner(source, zone, largeur, hauteur, angle = 0) {
@@ -142,17 +146,17 @@ export function pentes(points, h) {
   }
 }
 
-// Décale chaque colonne pour remettre les lignes à plat.
-function aplatir(canvas, pente) {
+// Décale chaque colonne pour remettre les lignes à plat. gauche et droite : la pente de chaque moitié, un papier qui se relève ne penche que d'un côté.
+function aplatir(canvas, gauche, droite) {
   const { width: l, height: h } = canvas
-  const parLigne = Float32Array.from({ length: h }, (_, y) => pente(y))
-  if (parLigne.every((p) => Math.abs(p) < 0.015)) return // moins d'un degré : l'OCR s'en accommode
+  const [aGauche, aDroite] = [gauche, droite].map((pente) => Float32Array.from({ length: h }, (_, y) => pente(y)))
+  if ([aGauche, aDroite].every((m) => m.every((p) => Math.abs(p) < 0.015))) return // moins d'un degré : l'OCR s'en accommode
   const c = canvas.getContext('2d')
   const avant = c.getImageData(0, 0, l, h).data
   const sortie = c.createImageData(l, h)
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < l; x++) {
-      const s = Math.min(h - 1, Math.max(0, y + (x - l / 2) * parLigne[y]))
+      const s = Math.min(h - 1, Math.max(0, y + (x - l / 2) * (x < l / 2 ? aGauche : aDroite)[y]))
       const a = Math.floor(s)
       const haut = avant[(a * l + x) * 4]
       const bas = avant[(Math.min(h - 1, a + 1) * l + x) * 4]
@@ -235,7 +239,9 @@ function preparer(image, { largeur, recadrer, lisser, aplati }) {
   if (!aplati) return droit
   const [cos, sin] = [Math.cos(angle), Math.sin(angle)]
   const tourner = ([x, y]) => [(x - l / 2) * cos - (y - h / 2) * sin + l / 2, (x - l / 2) * sin + (y - h / 2) * cos + h / 2]
-  aplatir(droit, pentes(encre.map(tourner), h))
+  const points = encre.map(tourner)
+  const cotes = aplati === 'courbe' ? [points.filter(([x]) => x < l / 2), points.filter(([x]) => x >= l / 2)] : [points, points]
+  aplatir(droit, ...cotes.map((p) => pentes(p, h)))
   return droit
 }
 

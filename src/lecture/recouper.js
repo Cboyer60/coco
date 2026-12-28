@@ -25,13 +25,13 @@ function voter(valeurs) {
   return [...voix].sort((a, b) => b[1] - a[1])
 }
 
-// Une date fausse d'un chiffre reste plausible : à égalité de voix, on n'en choisit aucune.
-function lireEntetes(lectures) {
+// Une date fausse d'un chiffre reste plausible : à égalité de voix, ou lue une seule fois, on n'en choisit aucune.
+export function lireEntetes(lectures) {
   const lus = (champ) => lectures.map((t) => t[champ]).filter(Boolean)
   const [[date, voix] = [''], [, suivante] = []] = voter(lus('date'))
   const enseigne = plusSur(lus('enseigne')) ?? ''
-  const magasin = plusSur(lus('magasin').filter((m) => m !== enseigne)) ?? enseigne // de préférence avec la ville
-  return { enseigne, magasin, date: voix === suivante ? '' : date, heure: plusSur(lus('heure')) ?? '', caisse: plusSur(lus('caisse')) ?? '' }
+  const magasin = plusSur(lus('magasin').filter((m) => m !== enseigne)) ?? [enseigne, enseigne && plusSur(lus('ville'))].filter(Boolean).join(' ') // de préférence avec la ville
+  return { enseigne, magasin, date: voix === suivante || (voix < 2 && lectures.length > 1) ? '' : date, heure: plusSur(lus('heure')) ?? '', caisse: plusSur(lus('caisse')) ?? '' }
 }
 export const enteteSur = (t) => !!t.date && !!t.magasin && t.magasin !== t.enseigne
 

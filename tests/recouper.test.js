@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { enteteSur, plusProbable, recouper } from '../src/lecture/recouper.js'
+import { enteteSur, lireEntetes, plusProbable, recouper } from '../src/lecture/recouper.js'
 
 const t = (total, ...prix) => ({
   magasin: 'A', date: '2025-01-05', total, nbArticles: prix.length,
@@ -61,4 +61,11 @@ it("à défaut, préfère la lecture qui a le nombre d'articles annoncé", () =>
 it('garde le poids et le prix au kilo de la lecture où ils sont justes', () => {
   const lire = (kilo, autre) => ({ ...t(300, 100, autre), lignes: [{ texte: 'NAVET', quantite: 1, prix: 100, poids: 500, kilo }, { texte: 'PAIN', quantite: 1, prix: autre }] })
   expect(recouper([lire(290, 200), lire(200, 260)]).lignes[0]).toMatchObject({ poids: 500, kilo: 200 })
+})
+
+it("n'accepte pas une date lue une seule fois, et prend la ville d'une autre lecture", () => {
+  const lire = (date, enseigne, ville) => ({ enseigne, magasin: enseigne, ville, date, heure: '', caisse: '' })
+  const lues = [lire('2020-01-02', 'Marché Frais'), lire('', ''), lire('2026-01-02', '', 'Ville')]
+  expect(lireEntetes(lues)).toMatchObject({ magasin: 'Marché Frais Ville', date: '' })
+  expect(lireEntetes([...lues, lire('2026-01-02', '')]).date).toBe('2026-01-02')
 })
