@@ -35,9 +35,9 @@ function presque(a, b) {
 // Nom trop abîmé pour être reconnu d'office : le produit déjà acheté qui lui ressemble le plus, s'il est seul en tête. À valider à l'écran.
 // Un poids ou une contenance doit se retrouver tel quel : 100G et 400G sont deux produits.
 // cles : toutes les lectures du nom, l'une peut être meilleure que celle affichée.
-function ressemblant(cles, connues) {
+function ressemblant(cles, modeles) {
   const notes = new Map()
-  for (const x of connues) {
+  for (const x of modeles) {
     const nombres = x.cle.match(/[\dO]*\d[\dO]*/g) ?? []
     const possibles = cles.filter((cle) => nombres.every((n) => cle.includes(n)))
     const longueur = x.cle.length - x.cle.indexOf('|') - 1
@@ -51,6 +51,9 @@ function ressemblant(cles, connues) {
 // Prépare un ticket lu : garde le texte de l'OCR et propose le nom déjà connu.
 export async function nommer(t) {
   const connues = t.exact ? [] : await db.correspondances.where('cle').startsWith(`${t.enseigne}|`).toArray()
+  // Un premier ticket mal lu laisse un texte abîmé : le nom corrigé depuis est un meilleur modèle.
+  const corriges = (await db.produits.bulkGet([...new Set(connues.map((x) => x.produitId))])).filter(Boolean)
+  const modeles = [...connues, ...corriges.map((p) => ({ cle: cleLu(t, { lu: p.nom }), produitId: p.id }))]
   const lignes = await Promise.all(t.lignes.map(async ({ variantes = [], ...l }) => {
     const cle = cleLu(t, { lu: l.texte })
     let c = await db.correspondances.get(cle)
@@ -58,7 +61,7 @@ export async function nommer(t) {
       const proches = connues.filter((x) => presque(x.cle, cle))
       if (new Set(proches.map((x) => x.produitId)).size === 1) c = proches[0]
     }
-    const proche = !c && ressemblant([cle, ...variantes.map((lu) => cleLu(t, { lu }))], connues)
+    const proche = !c && ressemblant([cle, ...variantes.map((lu) => cleLu(t, { lu }))], modeles)
     const propose = proche && (await db.produits.get(proche))?.nom
     return { ...l, ...(propose && { propose }), lu: l.texte, texte: (c && (await db.produits.get(c.produitId))?.nom) || l.texte }
   }))

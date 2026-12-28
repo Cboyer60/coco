@@ -306,3 +306,11 @@ it('retrouve un nom très abîmé sans proposer un autre produit', async () => {
   const lignes = (await nommer(ticket('2026-01-08', 'A', ['HONATE 4PISETTE', 100], ['TOMME NOIRE', 100]))).lignes
   expect(lignes.map((l) => l.propose)).toEqual(['TOMATE GRISETTE', undefined])
 })
+
+it('propose le nom corrigé à la main, même si le premier ticket était très mal lu', async () => {
+  const premier = await nommer(ticket('2026-01-01', 'A', ['3A_ DE <ERTE GRISE', 129]))
+  premier.lignes[0].texte = 'SALADE VERTE GRISE'
+  await enregistrerTicket(premier)
+  const [l] = (await nommer(ticket('2026-01-08', 'A', ['ALADE 4ERTE GRISE', 149]))).lignes
+  expect(l).toMatchObject({ texte: 'ALADE 4ERTE GRISE', propose: 'SALADE VERTE GRISE' })
+})
