@@ -9,7 +9,7 @@ export default defineConfig({
   plugins: [
     vue(),
     VitePWA({
-      registerType: 'autoUpdate',
+      registerType: 'prompt', // la nouvelle version attend « Mettre à jour » : prendre la main plus tôt supprime les fichiers de celle qui est ouverte
       manifest: {
         name: 'Mes tickets',
         short_name: 'Tickets',
@@ -31,6 +31,7 @@ export default defineConfig({
         },
       },
       workbox: {
+        clientsClaim: true,
         importScripts: ['partage.js'],
         globPatterns: ['**/*.{js,mjs,css,html,png,gz,bin}'],
         maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
