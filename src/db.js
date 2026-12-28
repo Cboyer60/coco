@@ -318,6 +318,19 @@ export function achetesSouvent(produits, magasin) {
     .map((x) => x.p)
 }
 
+// « Ma liste habituelle » : acheté au moins 2 jours différents ces 90 derniers jours, Drive compris, avec la quantité habituelle.
+// magasin : seulement ce qu'on a déjà pris là. Quantité : la médiane par jour d'achat, pour ignorer un gros achat isolé.
+export function listeHabituelle(produits, magasin, aujourdhui = new Date()) {
+  const debut = new Date(aujourdhui - 90 * 864e5).toLocaleDateString('sv')
+  return (magasin ? achetesA(produits, magasin) : produits).flatMap((p) => {
+    const parJour = new Map()
+    for (const a of p.achats) if (a.date >= debut) parJour.set(a.date, (parJour.get(a.date) ?? 0) + a.quantite)
+    if (parJour.size < 2 || (occasionnel(p) && new Set(p.achats.map((a) => a.date.slice(0, 7))).size < 3)) return []
+    const q = [...parJour.values()].sort((a, b) => a - b)
+    return [{ p, quantite: q[(q.length - 1) >> 1] }]
+  })
+}
+
 export const renommer = (id, nom) => db.produits.update(id, { nom: nom.trim(), cle: normaliser(nom) })
 
 export const classer = (id, rayon) => db.produits.update(id, { rayon })

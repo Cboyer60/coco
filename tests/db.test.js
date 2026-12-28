@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto'
 import { plusRecente } from '../src/controle.js'
 import { beforeEach, expect, it } from 'vitest'
-import { achetesSouvent, classer, codesDe, db, dejaImporte, enregistrerTicket, exporter, fixerLot, fusionner, importerCorrespondances, lignesDe, magasinsConnus, meilleurPrix, mouvements, nommer, normaliser, noterNouveau, noterReleve, ouAcheter, prixChez, produitsConnus, reglerMagasin, relierCode, renommer, renommerMagasin, restaurer, retirerMagasin, retirerReleve, supprimerTicket, tousLesPrix } from '../src/db.js'
+import { achetesSouvent, classer, codesDe, db, dejaImporte, enregistrerTicket, exporter, fixerLot, fusionner, importerCorrespondances, lignesDe, listeHabituelle, magasinsConnus, meilleurPrix, mouvements, nommer, normaliser, noterNouveau, noterReleve, ouAcheter, prixChez, produitsConnus, reglerMagasin, relierCode, renommer, renommerMagasin, restaurer, retirerMagasin, retirerReleve, supprimerTicket, tousLesPrix } from '../src/db.js'
 
 let n = 0
 const ticket = (date, magasin, ...lignes) => ({
@@ -428,4 +428,20 @@ it("range un article ajouté dans le magasin le moins cher, sans deviner un prix
   expect(ouAcheter(y, '', [], le)).toBe('A')
   expect(ouAcheter(steak, '', [], le)).toBe('A') // au poids : le dernier magasin
   expect(ouAcheter(x, '', [], new Date(2026, 8, 1))).toBe('') // prix trop vieux
+})
+
+it("remplit la liste habituelle, Drive compris, avec la quantité habituelle", async () => {
+  const le = new Date(2026, 11, 28)
+  await importer(ticket('2026-06-01', 'A', ['SEL', 50]))
+  await importer(ticket('2026-11-10', 'A Drive', ['LAIT', 100, 3], ['PAIN', 90], ['BALLOTIN LAIT', 800]))
+  await importer(ticket('2026-11-24', 'A Drive', ['LAIT', 100, 3], ['RIZ', 200]))
+  await importer(ticket('2026-12-24', 'B', ['LAIT', 110, 9], ['PAIN', 90, 2], ['SEL', 50], ['RIZ', 200, 2], ['RIZ', 200], ['BALLOTIN LAIT', 800]))
+  await importer(ticket('2026-12-24', 'A Drive', ['EAU', 300]))
+  await importer(ticket('2026-12-24', 'B', ['EAU', 310]))
+  const produits = await produitsConnus()
+  const noms = (m) => listeHabituelle(produits, m, le).map(({ p, quantite }) => [p.nom, quantite])
+  // SEL : une fois en 3 mois. EAU : deux tickets le même jour. BALLOTIN : achat de fête.
+  expect(noms('')).toEqual([['LAIT', 3], ['PAIN', 1], ['RIZ', 1]])
+  expect(noms('B')).toEqual([['LAIT', 3], ['PAIN', 1], ['RIZ', 1]])
+  expect(noms('C')).toEqual([])
 })

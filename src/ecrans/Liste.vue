@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { euros, prixDe } from '../controle.js'
-import { achetesA, achetesSouvent, db, normaliser, ouAcheter, parMagasin, prixChez, produitsConnus } from '../db.js'
+import { achetesA, achetesSouvent, db, listeHabituelle, normaliser, ouAcheter, parMagasin, prixChez, produitsConnus } from '../db.js'
 import { chargerMagasins, couleurDe, demanderMagasin, magasins as connus } from '../magasins.js'
 import { RAYONS, parRayon, rayonDe } from '../rayons.js'
 import Fermer from './Fermer.vue'
@@ -110,6 +110,19 @@ async function ajouter(brut) {
     else await db.liste.add({ produitId: p.id, texte, quantite: 1, coche: false, magasin: ici })
   })
 }
+// Ce qui est déjà dans une liste, ou dans le panier, n'est pas ajouté une deuxième fois.
+const aRemplir = computed(() => {
+  const la = new Set(liste.value.map((x) => x.produitId))
+  return listeHabituelle(produits.value, magasin.value).filter(({ p }) => !la.has(p.id))
+})
+async function remplir() {
+  const ici = magasin.value
+  const articles = aRemplir.value.map(({ p, quantite }) => ({ produitId: p.id, texte: p.nom, quantite, coche: false, magasin: ouAcheter(p, ici, caches.value) }))
+  const ids = await db.liste.bulkAdd(articles, { allKeys: true })
+  await charger()
+  const ailleurs = ici ? articles.filter((x) => x.magasin !== ici).length : 0
+  annoncer(`${ids.length} article${ids.length > 1 ? 's' : ''} ajouté${ids.length > 1 ? 's' : ''}, environ ${euros(somme(articles))} €.${ailleurs ? ` Dont ${ailleurs} dans un autre magasin, moins cher.` : ''}`, 'Annuler', () => db.liste.bulkDelete(ids), 20000)
+}
 async function choisir(texte) {
   saisie.value = ''
   champ.value.focus() // le clavier reste ouvert pour l'article suivant
@@ -122,10 +135,10 @@ async function changer(x, modif) {
 // Message au-dessus des onglets, avec de quoi revenir en arrière.
 const avis = ref(null)
 let minuteur
-function annoncer(texte, bouton, action) {
+function annoncer(texte, bouton, action, duree = 8000) {
   clearTimeout(minuteur)
   avis.value = { texte, bouton, action }
-  minuteur = setTimeout(() => (avis.value = null), 8000)
+  minuteur = setTimeout(() => (avis.value = null), duree)
 }
 async function revenir() {
   const { action } = avis.value
@@ -225,8 +238,11 @@ onBeforeUnmount(() => {
           <button @click="choisir(p.nom)"><span class="nom">{{ p.nom }}<small v-if="dedans.has(p.id)"> déjà dans la liste, ×{{ dedans.get(p.id) }}</small></span><span class="nombre">{{ euros(paye(p)) }} €</span></button>
         </li>
       </ul>
+      <button v-if="aRemplir.length && !saisie" class="remplir" :class="{ principal: !visibles.length }" @click="remplir">
+        <span>Ma liste habituelle<small>{{ aRemplir.length }} article{{ aRemplir.length > 1 ? 's' : '' }} acheté{{ aRemplir.length > 1 ? 's' : '' }} régulièrement{{ magasin ? ' ici' : '' }}</small></span> <b aria-hidden="true">+</b>
+      </button>
       <p v-if="!visibles.length" class="discret">
-        {{ produits.length ? `${magasin ? `Rien à prendre chez ${magasin}.` : 'Ta liste est vide.'} Touche un produit habituel ou tape un article.` : "Ta liste est vide. Tape un article, ou ajoute d'abord un ticket pour retrouver tes produits." }}
+        {{ produits.length ? `${magasin ? `Rien à prendre chez ${magasin}.` : 'Ta liste est vide.'} ${aRemplir.length || magasin ? 'Touche un produit habituel ou tape un article.' : 'Tape un article. Quand tu auras acheté un produit deux fois, tu pourras remplir la liste d\'un coup.'}` : "Ta liste est vide. Tape un article, ou ajoute d'abord un ticket pour retrouver tes produits." }}
       </p>
     </template>
     <div v-if="courses && !visibles.length" class="carte">
