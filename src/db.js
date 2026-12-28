@@ -13,6 +13,7 @@ db.version(1).stores({
   correspondances: 'cle, produitId', // enseigne + texte lu → produit
   liste: '++id, produitId',
 })
+db.version(2).stores({ magasins: 'nom' }) // couleur, cache : absent de la liste de courses
 const TABLES = db.tables.map((t) => t.name)
 
 // L'OCR confond 0 et O : on les assimile.
@@ -207,12 +208,13 @@ export function parMagasin(produit) {
 
 // Ce que coûtera le produit dans ce magasin, sinon au dernier prix connu (ailleurs : le magasin de ce prix).
 // mieux : un autre magasin où il était moins cher ces 90 derniers jours ; plus vieux, le prix a sans doute bougé.
-export function prixChez(p, magasin, aujourdhui = new Date()) {
+// caches : magasins où l'utilisateur ne va pas, jamais proposés.
+export function prixChez(p, magasin, caches = [], aujourdhui = new Date()) {
   const prix = parMagasin(p)
   const ici = prix.find((a) => a.magasin === magasin)
   const a = ici ?? p.dernier
   const debut = new Date(aujourdhui - 90 * 864e5).toLocaleDateString('sv')
-  const [mieux] = prix.filter((x) => x.date >= debut)
+  const [mieux] = prix.filter((x) => x.date >= debut && !caches.includes(x.magasin))
   return {
     paye: a.montant ?? (p.parKilo ? p.dernier.montant : null) ?? a.prix, // un produit pesé : ce qu'il a coûté, pas son prix au kilo
     ailleurs: magasin && !ici ? a.magasin : '',
@@ -234,22 +236,41 @@ export function mouvements(produits) {
   return { hausses: tries.filter((m) => m.ecart > 0), baisses: tries.filter((m) => m.ecart < 0), ecarts }
 }
 
-// Magasins des tickets et des prix vus en rayon : [{ nom, tickets }], par ordre alphabétique.
-export async function magasinsConnus() {
-  const [tickets, produits] = await Promise.all([db.tickets.toArray(), db.produits.toArray()])
-  const compte = new Map(produits.flatMap((p) => (p.releves ?? []).map((r) => [r.magasin, 0])))
-  for (const t of tickets) compte.set(t.magasin, (compte.get(t.magasin) ?? 0) + 1)
-  return [...compte].map(([nom, tickets]) => ({ nom, tickets })).sort((a, b) => a.nom.localeCompare(b.nom, 'fr'))
-}
+const NOMS_COULEURS = ['vert', 'bleu', 'rouge', 'orange', 'violet', 'rose', 'turquoise', 'gris']
+// Magasins des tickets, des prix vus en rayon, de la liste, ou ajoutés à la main, par ordre alphabétique : [{ nom, tickets, utilise, couleur, cache }].
+// Un magasin rencontré pour la première fois reçoit une couleur encore libre, et la garde.
+export const magasinsConnus = () =>
+  db.transaction('rw', db.tickets, db.produits, db.liste, db.magasins, async () => {
+    const [tickets, produits, liste, regles] = await Promise.all([db.tickets, db.produits, db.liste, db.magasins].map((t) => t.toArray()))
+    const compte = new Map([...produits.flatMap((p) => p.releves ?? []), ...liste].filter((x) => x.magasin).map((x) => [x.magasin, 0]))
+    for (const t of tickets) compte.set(t.magasin, (compte.get(t.magasin) ?? 0) + 1)
+    const reglages = new Map(regles.map((r) => [r.nom, r]))
+    for (const nom of new Set([...compte.keys(), ...reglages.keys()])) {
+      if (reglages.get(nom)?.couleur) continue
+      const prises = [...reglages.values()].map((r) => r.couleur)
+      const couleur = NOMS_COULEURS.find((c) => !prises.includes(c)) ?? NOMS_COULEURS[reglages.size % NOMS_COULEURS.length]
+      reglages.set(nom, { cache: false, ...reglages.get(nom), nom, couleur })
+      await db.magasins.put(reglages.get(nom))
+    }
+    return [...reglages.values()].map((r) => ({ ...r, tickets: compte.get(r.nom) ?? 0, utilise: compte.has(r.nom) })).sort((a, b) => a.nom.localeCompare(b.nom, 'fr'))
+  })
+export const reglerMagasin = (nom, modif) =>
+  db.transaction('rw', db.magasins, async () => db.magasins.put({ cache: false, ...(await db.magasins.get(nom)), nom, ...modif }))
+export const retirerMagasin = (nom) => db.magasins.delete(nom)
 // Vers un nom déjà pris, les deux magasins n'en font plus qu'un.
 export const renommerMagasin = (ancien, saisi) =>
-  db.transaction('rw', db.tickets, db.produits, db.liste, async () => {
+  db.transaction('rw', db.tickets, db.produits, db.liste, db.magasins, async () => {
     const nom = saisi.trim()
     if (!nom) throw new Error('Il manque le nom du magasin.')
     await db.tickets.filter((t) => t.magasin === ancien).modify((t) => {
       t.magasinLu ??= ancien
       t.magasin = nom
     })
+    const reglage = await db.magasins.get(ancien)
+    if (nom !== ancien && reglage) {
+      if (!(await db.magasins.get(nom))) await db.magasins.put({ ...reglage, nom })
+      await db.magasins.delete(ancien)
+    }
     await db.liste.filter((x) => x.magasin === ancien).modify({ magasin: nom })
     await db.produits.filter((p) => p.releves?.some((r) => r.magasin === ancien)).modify((p) => {
       const releves = p.releves.map((r) => (r.magasin === ancien ? { ...r, magasin: nom } : r))
@@ -371,12 +392,13 @@ export async function restaurer(json) {
   } catch {
     s = null
   }
-  const d = s?.donnees
+  const d = s?.donnees && { magasins: [], ...s.donnees } // absents des sauvegardes d'avant la 0.21
   let valide = s?.application === 'tickets' && s.version === 1 && TABLES.every((t) => Array.isArray(d?.[t]))
   if (valide) {
     const tickets = new Set(d.tickets.map((x) => x?.id))
     const produits = new Set(d.produits.map((x) => x?.id))
     valide = d.tickets.every((t) => typeof t?.date === 'string' && typeof t.magasin === 'string')
+      && d.magasins.every((m) => m?.nom && typeof m.nom === 'string' && NOMS_COULEURS.includes(m.couleur))
       && d.produits.every((p) => typeof p?.nom === 'string' && (p.codes === undefined || Array.isArray(p.codes)) && (p.lot === undefined || (Number.isInteger(p.lot) && p.lot > 0)) && (p.releves === undefined || (Array.isArray(p.releves)
         && p.releves.every((r) => typeof r?.date === 'string' && typeof r.magasin === 'string' && Number.isInteger(r.prix)))))
       && d.lignes.every((l) => tickets.has(l?.ticketId) && (l.produitId === null || produits.has(l.produitId))

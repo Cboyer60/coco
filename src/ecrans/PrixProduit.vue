@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { euros, jour, prixDe, unitaire } from '../controle.js'
 import { parMagasin, retirerReleve, tousLesPrix } from '../db.js'
+import Point from './Point.vue'
 
 const { produit } = defineProps({ produit: { type: Object, required: true } })
 const emit = defineEmits(['change'])
@@ -20,7 +21,7 @@ async function oublier(r) {
     <h4>Dernier prix par magasin</h4>
     <ul>
       <li v-for="m in magasins" :key="m.magasin">
-        <span>{{ m.magasin }}<small>{{ jour(m.date) }}</small></span>
+        <span><Point :magasin="m.magasin" />{{ m.magasin }}<small>{{ jour(m.date) }}</small></span>
         <span class="nombre">
           <b>{{ prixDe(produit, m.prix) }}</b>
           <small v-if="produit.lot > 1">{{ euros(unitaire(m.prix, produit.lot)) }} € l'unité</small>
@@ -35,7 +36,7 @@ async function oublier(r) {
     <tbody>
       <tr v-for="(a, i) in tousLesPrix(produit)" :key="i">
         <td>{{ jour(a.date) }}</td>
-        <td>{{ a.magasin }}<button v-if="a.vu" class="vu" :aria-label="`Supprimer le prix vu à ${a.magasin} le ${jour(a.date)}`" @click="oublier(a)">vu en rayon ×</button></td>
+        <td><Point :magasin="a.magasin" />{{ a.magasin }}<button v-if="a.vu" class="vu" :aria-label="`Supprimer le prix vu à ${a.magasin} le ${jour(a.date)}`" @click="oublier(a)">vu en rayon ×</button></td>
         <td class="nombre">{{ a.quantite > 1 ? `${a.quantite} × ` : '' }}{{ prixDe(produit, a.prix) }}<small v-if="a.montant">payé {{ euros(a.montant) }} €</small><small v-if="produit.lot > 1">{{ euros(unitaire(a.prix, produit.lot)) }} € l'unité</small></td>
       </tr>
     </tbody>

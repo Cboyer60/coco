@@ -1,8 +1,12 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { euros, prixDe } from '../controle.js'
-import { achetesSouvent, db, magasinsConnus, normaliser, parMagasin, prixChez, produitsConnus } from '../db.js'
+import { achetesSouvent, db, normaliser, parMagasin, prixChez, produitsConnus } from '../db.js'
+import { chargerMagasins, couleurDe, demanderMagasin, magasins as connus } from '../magasins.js'
 import { RAYONS, parRayon, rayonDe } from '../rayons.js'
+import Fermer from './Fermer.vue'
+import Point from './Point.vue'
+import ReglageMagasins from './ReglageMagasins.vue'
 
 const emit = defineEmits(['ticket'])
 const finies = ref(false) // le bon moment pour demander le ticket : il est dans la main
@@ -14,7 +18,6 @@ const reglage = ref(null) // article dont on change la quantité
 const message = ref('')
 
 // Magasin affiché, '' pour toute la liste. Gardé : l'appli se ferme souvent entre la maison et le magasin.
-const connus = ref([])
 const magasin = ref(localStorage.getItem('magasin-liste') ?? '')
 function voir(m) {
   magasin.value = m
@@ -25,23 +28,25 @@ const concerne = (x, m) => !m || !x.magasin || x.magasin === m
 const visibles = computed(() => liste.value.filter((x) => concerne(x, magasin.value)))
 const magasins = computed(() => {
   const n = (m) => liste.value.filter((x) => !x.coche && x.magasin === m).length
-  const noms = new Set([...connus.value, ...liste.value.map((x) => x.magasin), magasin.value].filter(Boolean))
-  return [...noms].map((nom) => ({ nom, n: n(nom) })).sort((a, b) => b.n - a.n)
+  // Un magasin caché reste visible tant qu'il a des articles : sinon ils se perdraient.
+  return connus.value.map((m) => ({ ...m, n: n(m.nom) })).filter((m) => !m.cache || m.n || m.nom === magasin.value).sort((a, b) => b.n - a.n)
 })
-// Renvoie le nom choisi, ou undefined si l'utilisateur renonce.
-function nouveauMagasin() {
-  const nom = prompt('Nom du magasin ?')?.trim()
-  return nom ? magasins.value.find((m) => normaliser(m.nom) === normaliser(nom))?.nom ?? nom : undefined
-}
-function ajouterMagasin() {
-  const nom = nouveauMagasin()
-  if (nom) voir(nom)
+const caches = computed(() => connus.value.filter((m) => m.cache).map((m) => m.nom))
+const reglages = ref(false)
+async function reglagesChanges() {
+  magasin.value = localStorage.getItem('magasin-liste') ?? '' // renommé
+  if (!connus.value.some((m) => m.nom === magasin.value && !m.cache)) voir('') // retiré ou caché
+  produits.value = await produitsConnus()
+  await charger()
 }
 async function placer(x, evenement) {
   const choix = evenement.target.value
-  const nom = choix === '+' ? nouveauMagasin() : choix
-  if (nom === undefined) evenement.target.value = x.magasin ?? ''
-  else await changer(x, { magasin: nom })
+  const nom = choix === '+' ? demanderMagasin(normaliser) : choix
+  if (choix === '+' && !nom) evenement.target.value = x.magasin ?? ''
+  else {
+    await changer(x, { magasin: nom })
+    await chargerMagasins() // peut-être un nouveau
+  }
 }
 const prixDans = (x, m) => {
   const p = parId.value.get(x.produitId)
@@ -52,12 +57,13 @@ const prixDans = (x, m) => {
 const charger = async () => (liste.value = await db.liste.toArray())
 onMounted(async () => {
   produits.value = await produitsConnus()
-  connus.value = (await magasinsConnus()).map((m) => m.nom)
+  await chargerMagasins()
+  if (magasin.value && !connus.value.some((m) => m.nom === magasin.value)) voir('')
   await charger()
 })
 
 const parId = computed(() => new Map(produits.value.map((p) => [p.id, p])))
-const infos = (p, m) => (p ? prixChez(p, m) : {})
+const infos = (p, m) => (p ? prixChez(p, m, caches.value) : {})
 const detail = (x) => infos(parId.value.get(x.produitId), x.magasin || magasin.value)
 const prix = (x) => detail(x).paye
 const paye = (p) => infos(p, magasin.value).paye
@@ -157,11 +163,17 @@ onBeforeUnmount(() => {
       </div>
     </div>
     <template v-if="!courses">
-      <div v-if="magasins.length" class="puces" role="group" aria-label="Liste par magasin">
+      <div class="puces" role="group" aria-label="Liste par magasin">
         <button :aria-pressed="!magasin" @click="voir('')">Tout <small>{{ liste.filter((x) => !x.coche).length }}</small></button>
-        <button v-for="m in magasins" :key="m.nom" :aria-pressed="magasin === m.nom" @click="voir(m.nom)">{{ m.nom }} <small v-if="m.n">{{ m.n }}</small></button>
-        <button @click="ajouterMagasin">+ Magasin</button>
+        <button v-for="m in magasins" :key="m.nom" :aria-pressed="magasin === m.nom" :style="magasin === m.nom && { background: couleurDe(m.nom), borderColor: couleurDe(m.nom) }" @click="voir(m.nom)"><Point v-if="magasin !== m.nom" :magasin="m.nom" />{{ m.nom }} <small v-if="m.n">{{ m.n }}</small></button>
+        <button aria-haspopup="dialog" @click="reglages = true">Magasins…</button>
       </div>
+      <dialog v-if="reglages" class="fenetre" aria-labelledby="titre-magasins" @vue:mounted="({ el }) => el.showModal()" @close="reglages = false" @click.self="$event.target.close()">
+        <div>
+          <header class="titre"><h2 id="titre-magasins">Tes magasins</h2><Fermer @click="$event.target.closest('dialog').close()" /></header>
+          <ReglageMagasins @change="reglagesChanges" />
+        </div>
+      </dialog>
       <form class="ajout" @submit.prevent="choisir(saisie)">
         <input ref="champ" v-model="saisie" placeholder="Ajouter un article" aria-label="Ajouter un article" autocomplete="off" enterkeyhint="done" />
         <button class="principal" :disabled="!saisie.trim()">Ajouter</button>
@@ -193,7 +205,7 @@ onBeforeUnmount(() => {
             <label>
               <input type="checkbox" @change="changer(x, { coche: true })" />
               <span class="nom">{{ nom(x) }}<small>{{ prix(x) === undefined ? 'prix inconnu' : `${euros(prix(x) * x.quantite)} €` }}{{ detail(x).ailleurs ? `, prix de ${detail(x).ailleurs}` : '' }}</small>
-                <small v-if="x.magasin && !magasin" class="badge">{{ x.magasin }}</small>
+                <small v-if="x.magasin && !magasin" class="badge" :style="{ background: couleurDe(x.magasin), color: '#fff' }">{{ x.magasin }}</small>
                 <small v-if="detail(x).mieux" class="moins">Moins cher : {{ detail(x).mieux.magasin }}, {{ prixDe(parId.get(x.produitId), detail(x).mieux.prix) }}</small>
               </span>
             </label>

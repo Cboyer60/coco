@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto'
 import { plusRecente } from '../src/controle.js'
 import { beforeEach, expect, it } from 'vitest'
-import { achetesSouvent, classer, codesDe, db, dejaImporte, enregistrerTicket, exporter, fixerLot, fusionner, importerCorrespondances, lignesDe, magasinsConnus, meilleurPrix, mouvements, nommer, normaliser, noterNouveau, noterReleve, prixChez, produitsConnus, relierCode, renommer, renommerMagasin, restaurer, retirerReleve, supprimerTicket, tousLesPrix } from '../src/db.js'
+import { achetesSouvent, classer, codesDe, db, dejaImporte, enregistrerTicket, exporter, fixerLot, fusionner, importerCorrespondances, lignesDe, magasinsConnus, meilleurPrix, mouvements, nommer, normaliser, noterNouveau, noterReleve, prixChez, produitsConnus, reglerMagasin, relierCode, renommer, renommerMagasin, restaurer, retirerMagasin, retirerReleve, supprimerTicket, tousLesPrix } from '../src/db.js'
 
 let n = 0
 const ticket = (date, magasin, ...lignes) => ({
@@ -324,7 +324,7 @@ it('renomme un magasin partout, et pour les tickets suivants', async () => {
   await db.liste.add({ texte: 'X', quantite: 1, coche: false, magasin: 'Leclerc Pesran' })
   await renommerMagasin('Leclerc Pesran', ' Leclerc Persan ')
   expect((await db.liste.toArray())[0].magasin).toBe('Leclerc Persan')
-  expect(await magasinsConnus()).toEqual([{ nom: 'Leclerc Persan', tickets: 2 }])
+  expect(await magasinsConnus()).toMatchObject([{ nom: 'Leclerc Persan', tickets: 2 }])
   const [p] = await produitsConnus()
   expect(p.releves).toMatchObject([{ prix: 95 }]) // le dernier noté ce jour-là
   expect(mouvements([p]).hausses).toMatchObject([{ ecart: 20 }])
@@ -363,9 +363,35 @@ it('donne le prix du magasin choisi et signale moins cher ailleurs', async () =>
   await importer(ticket('2026-03-10', 'A', ['X', 120]))
   const [p] = await produitsConnus()
   const le = new Date(2026, 2, 15)
-  expect(prixChez(p, 'A', le)).toMatchObject({ paye: 120, ailleurs: '', mieux: { magasin: 'B', prix: 100 } })
-  expect(prixChez(p, 'B', le)).toMatchObject({ paye: 100, ailleurs: '', mieux: null })
-  expect(prixChez(p, 'C', le)).toMatchObject({ paye: 120, ailleurs: 'A' }) // jamais acheté là : dernier prix, en disant d'où il vient
-  expect(prixChez(p, '', le)).toMatchObject({ paye: 120, ailleurs: '' })
-  expect(prixChez(p, 'A', new Date(2026, 8, 1)).mieux).toBe(null) // trop vieux pour y croire
+  expect(prixChez(p, 'A', [], le)).toMatchObject({ paye: 120, ailleurs: '', mieux: { magasin: 'B', prix: 100 } })
+  expect(prixChez(p, 'B', [], le)).toMatchObject({ paye: 100, ailleurs: '', mieux: null })
+  expect(prixChez(p, 'C', [], le)).toMatchObject({ paye: 120, ailleurs: 'A' }) // jamais acheté là : dernier prix, en disant d'où il vient
+  expect(prixChez(p, '', [], le)).toMatchObject({ paye: 120, ailleurs: '' })
+  expect(prixChez(p, 'A', ['B'], le).mieux).toBe(null) // B est caché
+  expect(prixChez(p, 'A', [], new Date(2026, 8, 1)).mieux).toBe(null) // trop vieux pour y croire
+})
+
+it('donne à chaque magasin une couleur stable, gardée au renommage et dans la sauvegarde', async () => {
+  await importer(ticket('2026-01-01', 'B', ['X', 100]))
+  const [b] = await magasinsConnus()
+  await importer(ticket('2026-01-02', 'A', ['X', 100]))
+  const [a, encore] = await magasinsConnus()
+  expect(encore.couleur).toBe(b.couleur) // A arrive avant dans l'alphabet, B ne change pas
+  expect(a.couleur).not.toBe(b.couleur)
+  await reglerMagasin('B', { couleur: 'rose', cache: true })
+  await renommerMagasin('B', 'C')
+  await restaurer(JSON.stringify(await exporter()))
+  expect(await magasinsConnus()).toMatchObject([{ nom: 'A' }, { nom: 'C', couleur: 'rose', cache: true, tickets: 1, utilise: true }])
+  await reglerMagasin('Lidl', { cache: false }) // ajouté à la main
+  expect((await magasinsConnus())[2]).toMatchObject({ nom: 'Lidl', utilise: false })
+  await retirerMagasin('Lidl')
+  expect(await magasinsConnus()).toHaveLength(2)
+})
+
+it("restaure une sauvegarde d'avant les réglages de magasin", async () => {
+  await importer(ticket('2026-01-01', 'A', ['X', 100]))
+  const s = await exporter()
+  delete s.donnees.magasins
+  await restaurer(JSON.stringify(s))
+  expect(await magasinsConnus()).toMatchObject([{ nom: 'A', tickets: 1 }])
 })

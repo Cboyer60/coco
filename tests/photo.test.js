@@ -34,6 +34,13 @@ it('jette le décor lu autour du ticket et garde les prix peu sûrs', () => {
   expect(garderTicket(lignes, 1786)).toBe('CURLY DONUTS,,100G 1.50 1\nEPEAUTRE 2X175G 2.50 1\nCREPES CHOC485 3.50')
 })
 
+it('garde les mots courts collés au bord gauche du texte, pas le décor plus loin', () => {
+  const article = (nom) => [mot('clavier', 60, 10, 90), mot('D', 50, 300, 320), mot('2X', 60, 340, 380), mot(nom, 92, 500, 700), mot('1,20', 90, 800, 860)]
+  const lignes = [article('SALADE'), article('TOMATE'), article('NAVET')]
+  lignes[0][2].bbox.x1 = lignes[1][2].bbox.x1 = lignes[2][2].bbox.x1 = 460
+  expect(garderTicket(lignes, 1000)).toBe('D 2X SALADE 1,20\nD 2X TOMATE 1,20\nD 2X NAVET 1,20')
+})
+
 it('ne prend pas un prix, une date ou un code pour un poids', () => {
   const une = (texte) => garderTicket([texte.split(' ').map((t) => mot(t, 90, 0, 10))], 1000)
   for (const t of ['Caisse 003-1006 2026', 'CB 12.806', 'REF 3202443006', 'VIS 1236 1006.50']) expect(une(t)).toBe(t)

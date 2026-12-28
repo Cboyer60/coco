@@ -2,6 +2,7 @@
 import { ref, watch } from 'vue'
 import { installation, installer, mettreAJour, nouvelleVersion } from './appli.js'
 import { db } from './db.js'
+import { chargerMagasins } from './magasins.js'
 import Donnees from './ecrans/Donnees.vue'
 import Icone from './ecrans/Icone.vue'
 import Historique from './ecrans/Historique.vue'
@@ -20,7 +21,10 @@ if (!onglet.value) {
       onglet.value ||= 'importer'
     })
 }
-watch(onglet, () => scrollTo(0, 0), { flush: 'post' })
+watch(onglet, () => {
+  scrollTo(0, 0)
+  chargerMagasins().catch(console.error) // un ticket a pu en ajouter un
+}, { flush: 'post' })
 </script>
 
 <template>

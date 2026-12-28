@@ -27,14 +27,17 @@ const MODELES = [
   {
     enseigne: 'Marché Frais',
     nom: /(?:MARCH[EÉ]|[MW]A\S{3}E)\s+FRAIS/i, // encre usée : « WA20HE FRAIS »
-    article: new RegExp(`^\\S{1,2}\\s+([\\dIlZ]+)\\s*[xX]\\s+(.*?\\S)\\s+${PRIX}[^\\d\\s]?\\s*\\S{0,2}\\s+${PRIX}${FIN}`),
+    signature: /\bPU\s+TTC\b|Mt\.?\s?HT\s+Mt/i, // colonnes propres à cette caisse
+    // Une photo coupée à gauche perd le code TVA, parfois la quantité : seuls le nom et les deux prix sont obligatoires.
+    article: new RegExp(`^(?:(?:\\S{1,2}\\s+)?([\\dIlZ]*)\\s*[xX](?:\\s+|(?=[*+])))?(.*?\\S)\\s+${PRIX}[^\\d\\s]?\\s*\\S{0,2}\\s+${PRIX}${FIN}`),
     // Produit pesé : le nom, puis « NET 0,500 kg x 2,00 €/kg 1,00 € » et la tare « PT 0,004 kg ».
-    pesee: new RegExp(`^\\S{2,4}\\s+(\\d+)[.,]\\s?(\\d{3})\\s*[kK]\\S?\\s*[xX×%]\\s*${PRIX}\\s*\\S{0,5}\\s+${PRIX}${FIN}`),
-    tare: /^\S{0,3}\s*\d+[.,]\s?\d{3}\s*k\S?$/i,
-    nombre: /\d\s+LIG\S*\s+(\d+)\s+ART\S{0,2}CLES?/i, // propre à cette caisse : reconnaît aussi le modèle si le nom est illisible
-    fin: /^\S{0,2}\s*\d+\s+LIG|^(\S{1,2}\s+)?\S?T?VA\s+\S*aux\b|Montant\s+[ée]lig|^\S*OTAL\s+HT\b|^NET\s+\S{2,4}\s+\d+[.,]\s?\d{2}\b/i,
-    net: new RegExp(`^NET\\s+\\S{2,4}\\s+${PRIX}`, 'i'),
-    carte: new RegExp(`^CB\\b.*?\\s${PRIX}${FIN}`),
+    pesee: new RegExp(`^(?:\\S{1,4}\\s+)?(\\d+)[.,]\\s?(\\d{3})\\s*[kK]\\S?\\s*[xX×%]\\s*${PRIX}\\s*\\S{0,5}\\s+${PRIX}${FIN}`),
+    tare: /^\S{0,3}\s*(\d+[.,]\s?\d{3}\s*k\S?|0[.,]\s?00\d)$/i,
+    nombre: /(?:LIG|GN)\S*\s+(\d+)\s+ART\S{0,2}CLES?/i, // propre à cette caisse : reconnaît aussi le modèle si le nom est illisible
+    fin: /^\S{0,2}\s*\d+\s+LIG|^(\S{1,2}\s+)?\S?T?VA\s+\S*aux\b|Montant\s+[ée]lig|[ée]ligible|^(\S{1,3}\s+)?\d+[.,]\d+\s*%|^(\S{1,5}\s+)?HT\s+\d|^\S*\s*TR\s*:|(\d[.,]\s?\d{2}\D{1,4}){2}\d+[.,]\s?\d{2}\D*$|^NET\s+\S{2,4}\s+\d+[.,]\s?\d{2}\b/i,
+    net: new RegExp(`^(?:NET\\s+\\S{2,4}|(?:\\S{1,3}\\s+)?TT\\S)\\s+${PRIX}`, 'i'),
+    carte: new RegExp(`^(?:CB\\b.*?|(?:\\S{1,2}\\s+)?SSC)\\s+${PRIX}${FIN}`),
+    tva: /(\d+[.,]\s?\d{2})\D{1,4}(\d+[.,]\s?\d{2})\D{1,4}(\d+[.,]\s?\d{2})\D*$/,
     caisse: /Ticket\s+vente\s+(\d+)/i,
   },
 ]
@@ -76,7 +79,7 @@ function lireEntete(lignes, toutes) {
   ville = (ville ?? '').toLowerCase().replace(/(^|[\s'’-])(\p{L})/gu, (_, a, b) => a + b.toUpperCase())
   return {
     debut: i + 1,
-    modele: modele ?? MODELES.find((m) => m.article && toutes.some((l) => m.nombre.test(l))), // sans nommer l'enseigne
+    modele: modele ?? MODELES.find((m) => m.signature && toutes.some((l) => m.nombre.test(l) || m.signature.test(l))), // sans nommer l'enseigne
     enseigne,
     ville, // lue même sans le nom du magasin : une autre lecture peut le donner
     magasin: modele ? [enseigne, ville, /^Caisse\s+Drive\b/im.test(tete.join('\n')) && 'Drive'].filter(Boolean).join(' ') : '',
@@ -113,7 +116,7 @@ export function lireTicket(pages) {
         total = cents(t.at(-1))
         break lecture
       }
-      if (PAIEMENT.test(l) || modele.fin?.test(l)) break lecture
+      if (PAIEMENT.test(l) || (modele.fin?.test(l) && !modele.pesee?.test(l))) break lecture
       if (!l) continue
       if (/^(>>|»)/.test(l)) {
         attente = null
@@ -127,7 +130,7 @@ export function lireTicket(pages) {
       const q = l.match(QUANTITE)
       const precedente = lignes.at(-1)
       if (complete) ligne = compter(nettoyer(complete[2]).replace(/^X(?=[^AEIOUY\s])/, ''), // l'étoile est parfois lue X
-         +complete[1].replace(/[Il]/g, '1').replace(/Z/g, '2'), cents(complete[3]), cents(complete[4]))
+         +(complete[1] ?? '').replace(/[Il]/g, '1').replace(/Z/g, '2') || 1, cents(complete[3]), cents(complete[4]))
       else if (pesee && attente) {
         const texte = nettoyer(attente.replace(/^(\S[^\p{L}\d\s]?|\S{2}(?=\s+[x*+]))\s+(x(?=[A-Z\d]))?/u, '')) // « D *OIGNON », l'étoile parfois lue x
         ligne = { texte, quantite: 1, prix: cents(pesee[4]), poids: +(pesee[1] + pesee[2]), kilo: cents(pesee[3]) }
@@ -162,8 +165,12 @@ export function lireTicket(pages) {
   // Lus même sans la ligne du total : ils permettent de le retrouver.
   const chercher = (motif) => motif && textes.flat().map((l) => l.match(motif)).find(Boolean)?.[1]
   const paiement = chercher(modele.carte)
+  // Hors taxe + TVA = montant payé : la ligne se vérifie toute seule. Une ligne par taux.
+  const taux = modele.tva ? textes.flat().flatMap((l) => [l.match(modele.tva)?.slice(1).map(cents)]).filter((t) => t && t[0] + t[1] === t[2]) : []
+  const parTva = taux.reduce((s, t) => s + t[2], 0)
   nbArticles ??= +chercher(modele.nombre) || null
   const net = chercher(modele.net)
   if (net) total = cents(net)
+  total ??= paiement ? null : parTva || null
   return { ...entete, total, nbArticles, lignes, ...(paiement && { paye: cents(paiement) }) }
 }

@@ -246,3 +246,30 @@ D 2X XHAVET 4ERT 0,80) € 1,60 €
 NET TTC 1,60 €`])
   expect(t.lignes).toMatchObject([{ texte: 'HAVET 4ERT', quantite: 2, prix: 80 }])
 })
+
+it('lit un Marché Frais dont la photo coupe le bord gauche', () => {
+  const t = lireTicket([`Qt Description PU TTC
+*NAVET VRAC.
+ET 0,500 kg x 2,10 €/kg 1,05 €
+T 0,004 kg
+2X *PAIN TEST 0,80 € 1,60 €
+x *YAOURT TEST 1,20 € 3,60 €
+4X125G FROMAGE TEST 2,00 € 2,00 €
+IGNES 7 ARTICLES
+Taux Mt.HT Mt.TVA Mt.TTC
+5,5% 7,82€ 0,43€ 8,25€
+AT 7,82 €
+TTC 8,25 €
+SSC 8,03 €`])
+  expect(t.lignes.map((l) => [l.texte, l.quantite, l.prix])).toEqual([['NAVET VRAC.', 1, 105], ['PAIN TEST', 2, 80], ['YAOURT TEST', 3, 120], ['4X125G FROMAGE TEST', 1, 200]])
+  expect(t).toMatchObject({ total: 825, nbArticles: 7, magasin: '' })
+})
+
+it('retrouve le total par la TVA quand la ligne du total est perdue', () => {
+  const t = lireTicket([`MARCHE FRAIS
+T Qt Description PU TTC
+D 1x *PAIN TEST 8,25 € 8,25 €
+D 5,5% 7,82 € 0,43 € 8,25 €`])
+  expect(t.lignes).toHaveLength(1)
+  expect(t.total).toBe(825)
+})

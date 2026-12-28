@@ -314,7 +314,14 @@ export function garderTicket(lignes, largeur) {
     const milieu = (bbox.x0 + bbox.x1) / 2
     return text !== '|' && milieu > gauche - marge && milieu < droite + marge
   }
-  return lignes.map((l) => l.filter(dedans).map((m) => m.text).join(' ').replace(POIDS, '$1$2G')).filter(Boolean).join('\n')
+  // Les mots courts du bord (« D 2X », « CB ») ne sont pas sûrs, donc pas dans la colonne : on garde ceux qui touchent le texte gardé.
+  const garder = (l) => {
+    const premier = l.findIndex(dedans)
+    let i = premier
+    while (i > 0 && /[\p{L}\d]/u.test(l[i - 1].text) && l[i].bbox.x0 - l[i - 1].bbox.x1 <= marge) i--
+    return premier < 0 ? [] : [...l.slice(i, premier), ...l.filter(dedans)]
+  }
+  return lignes.map((l) => garder(l).map((m) => m.text).join(' ').replace(POIDS, '$1$2G')).filter(Boolean).join('\n')
 }
 
 const SENS = new WeakMap() // photo → quarts de tour qui la remettent à l'endroit, trouvés à la première lecture
