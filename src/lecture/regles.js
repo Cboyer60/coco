@@ -58,17 +58,17 @@ const MODELES = [
     caisse: /\b(\d{6})\/\d{2}\/\d/,
   },
 ]
-// « Compote 1,19 4 4,76 A T » : prix unitaire, quantité, montant. Le montant, collé à ses codes, se lit mal (« 476AT ») :
+// « Article 1,10 4 4,40 A T » : prix unitaire, quantité, montant. Le montant, collé à ses codes, se lit mal (« 440AT ») :
 // on compte prix × quantité, et le total du ticket tranche.
 function lireLidl(l) {
   const remise = l.match(/(Rab\S{2,4}(?:\s+\d+\s?%)?|Prix en baisse|Remise|R[ée]duction)\D*?(\d+[.,]\s?\d{2})(?!.*\d)/i) ?? l.match(/^(.*?\S)\s+-\s?(\d+[.,]\s?\d{2})\D*$/)
   if (remise) return { texte: nettoyer(remise[1]), quantite: 1, prix: -cents(remise[2]) }
   const a = l.match(/^(.*?\p{L}{2}.*?)[^\p{L}\d]*?(\d{1,3}[.,]\s?\d{2})\d?(?:\s+(\d{1,2})[.,]?(?=\s|$))?(?:\s|$)/u)
   if (!a) return null
-  // Le décor à gauche du ticket s'ajoute au nom : « “A Compote ». Un nom commence par un mot ou par un nombre.
+  // Le décor à gauche du ticket s'ajoute au nom : « “A Article ». Un nom commence par un mot ou par un nombre.
   const texte = a[1].replace(/^(?:(?!\p{Lu}[\p{Ll}.]|\p{Lu}{2})\S{1,4}\s+)*(?!\d+\s|\p{Lu}[\p{Ll}.]|\p{Lu}{2})\S{1,4}\s+(?=[\p{Lu}\d])/u, '').replace(/[^\p{L}\d.)%]+$/u, '')
   const [quantite, prix] = [+a[3] || 1, cents(a[2])]
-  const montant = l.slice(a[0].length).replace(/[\s.,]/g, '') // « 476AT » vaut bien 4 × 1,19
+  const montant = l.slice(a[0].length).replace(/[\s.,]/g, '') // « 440AT » vaut bien 4 × 1,10
   return { texte: nettoyer(texte), quantite, prix, ...(montant.startsWith(quantite * prix) && { sur: true }) }
 }
 // Sans nombre d'articles imprimé : la somme des quantités, si aucune ligne ne manque.
