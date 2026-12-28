@@ -101,3 +101,8 @@ it('convertit les montants', () => {
   expect(centimes('abc')).toBeNull()
   expect(euros(680)).toBe('6,80')
 })
+
+it('lit une quantité dont le X devient % et le € devient 6', () => {
+  const t = lireTicket(['E.LECLERC VILLE\nCaisse 001-0001 01 janvier 2026 10:00\nLESSIVE\n2% 2.106 4.20 4\nCHOCOLAT\n2 X 3.506 1.00 1\nTotal 4 articles 11.20'])
+  expect(t.lignes.map(({ texte, quantite, prix, unitaire }) => [texte, quantite, prix, unitaire])).toEqual([['LESSIVE', 2, 210, undefined], ['CHOCOLAT', 2, 50, 350]])
+})

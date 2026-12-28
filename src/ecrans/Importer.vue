@@ -6,6 +6,7 @@ import { autoriser, choisirDossier, dossierConnu, marquerLus, nouveauxPdf } from
 import { recouper } from '../lecture/recouper.js'
 import { lireTicket } from '../lecture/regles.js'
 import { fichiersPartages } from '../partage.js'
+import Appareil from './Appareil.vue'
 import Controle from './Controle.vue'
 
 const emit = defineEmits(['enregistre'])
@@ -35,10 +36,11 @@ async function lire(reglages, lirePages, abandonner = () => false) {
     const { ok, ecart } = controler(ticket)
     const faute = ok ? -1 : ticket.enseigne && ticket.total !== null ? Math.abs(ecart) : Infinity
     if (!meilleur || faute < meilleur.faute) meilleur = { ticket, faute }
-    if (ok || abandonner(ticket)) break
+    if ((ok && !essai) || abandonner(ticket)) break
     lectures.push(ticket)
-    const recoupe = recouper(lectures)
+    const recoupe = recouper(lectures) // même si le compte est bon : les noms y gagnent
     if (recoupe) return recoupe
+    if (ok) break
   }
   return meilleur.ticket
 }
@@ -50,9 +52,10 @@ function choisir(evenement, enPhoto) {
   return importer(fichiers, enPhoto)
 }
 // L'appareil photo ne rend qu'une image à la fois : on les garde jusqu'à ce que le ticket soit entier.
-function prendre(evenement) {
-  prises.value.push(...evenement.target.files)
-  evenement.target.value = ''
+const appareil = ref(false)
+function prendre(photo) {
+  prises.value.push(photo)
+  appareil.value = false
 }
 function lirePrises() {
   const fichiers = prises.value
@@ -186,10 +189,7 @@ onBeforeUnmount(() => {
         <input type="file" accept="application/pdf,.pdf" multiple class="cache" :disabled="!!etat" @change="choisir($event, false)" />
       </label>
       <div class="deux">
-        <label class="bouton" :class="{ inactif: etat }">
-          {{ prises.length ? 'Photographier la suite' : 'Photographier un ticket' }}
-          <input type="file" accept="image/*" capture="environment" class="cache" :disabled="!!etat" @change="prendre" />
-        </label>
+        <button :disabled="!!etat" @click="appareil = true">{{ prises.length ? 'Photographier la suite' : 'Photographier un ticket' }}</button>
         <label v-if="!prises.length" class="bouton" :class="{ inactif: etat }">
           Choisir des photos
           <input type="file" accept="image/jpeg,image/png" multiple class="cache" :disabled="!!etat" @change="choisir($event, true)" />
@@ -202,6 +202,7 @@ onBeforeUnmount(() => {
       </template>
       <button v-if="avecDossier && !dossier" :disabled="!!etat || aControler.length > 0" @click="synchroniser(false)">Choisir un dossier à synchroniser</button>
     </div>
+    <Appareil v-if="appareil" forme="ticket" @photo="prendre" @fermer="appareil = false" />
     <p role="status" class="etat">{{ etat || info }}</p>
     <p v-if="etat" class="avancement">
       <progress :value="avancement" aria-label="Lecture des tickets"></progress> {{ Math.round(avancement * 100) }} %
@@ -224,7 +225,7 @@ onBeforeUnmount(() => {
       <p>Le plus simple : ouvre le ticket PDF, touche Partager, puis Tickets. Tout est lu et gardé sur ce téléphone.</p>
       <details>
         <summary>Réussir la photo</summary>
-        Ticket à plat sur un fond sombre, sans ombre, cadré de près. Ticket long : plusieurs photos de haut en bas, sans répéter de ligne.
+        Ticket à plat, sans ombre, bords du ticket sur le cadre. Ticket long : plusieurs photos de haut en bas, sans répéter de ligne.
       </details>
     </div>
     <template v-if="aControler.length">

@@ -18,3 +18,13 @@ it('ne devine rien si aucune combinaison ne tombe juste ou si le total manque', 
   expect(recouper([t(null, 1280, 1000)])).toBeNull()
   expect(recouper([t(100, 100, 5), t(100, 100)])?.lignes).toHaveLength(1)
 })
+
+it('reprend la date, le magasin et les noms là où ils sont lus', () => {
+  const lire = (date, nom, p) => ({ ...t(500, p, 300), date, enseigne: date && 'Leclerc', lignes: [{ texte: nom, quantite: 1, prix: p }, { texte: 'LAIT', quantite: 1, prix: 300 }] })
+  const r = recouper([lire('', 'B6BE CHOC', 900), lire('2025-01-05', 'CARRE CHOC', 700), lire('2025-01-05', 'CARRE CHOC', 200)])
+  expect([r.enseigne, r.date, r.lignes[0].texte, r.lignes[0].prix]).toEqual(['Leclerc', '2025-01-05', 'CARRE CHOC', 200])
+})
+it('choisit entre le prix unitaire et le montant de la ligne', () => {
+  const x = { ...t(700, 50), nbArticles: 2, lignes: [{ texte: 'CHOC', quantite: 2, prix: 50, unitaire: 350 }] }
+  expect(recouper([x]).lignes[0].prix).toBe(350)
+})

@@ -2,7 +2,8 @@
 const PRIX = String.raw`(-?\s?\d+[.,:]\s?\d{2})\d?` // un code TVA est parfois collé au prix : « 4.521 »
 const FIN = String.raw`\s*[.,:;]?(?:\s+\S{1,2})?\s*[.,:;]?$` // code TVA séparé, facultatif
 const ARTICLE = new RegExp(`^(.*?\\S)\\s+${PRIX}${FIN}`)
-const QUANTITE = new RegExp(`^(\\d+)\\s*[xX]\\s*${PRIX}\\s*[€eE]?\\s+${PRIX}${FIN}`)
+// Le X des quantités est parfois lu %.
+const QUANTITE = new RegExp(`^(\\d+)\\s*[xX%]\\s*${PRIX}\\s*[€eE]?\\s+${PRIX}${FIN}`)
 const TOTAL = new RegExp(`^(?:\\S{1,2}\\s+)?Tota\\S\\s+(\\d+)\\s+articles?\\s+${PRIX}`, 'i')
 // Si le total est illisible, on s'arrête quand même avant la partie paiement.
 const PAIEMENT = /^(CB\b|CARTE\b|Bon d.achat|Bon imm[ée]diat|Reste [àa] payer|ESPECES\b|CHEQUE|TICKET RESTAURANT|DEBIT\b|MONTANT)/i
@@ -35,7 +36,7 @@ function lireEntete(lignes) {
   const nom = noms[0]
   // Le logo est lu « E.Leclerc (®) » : seul un reste avec un vrai mot est une ville.
   let ville = noms.map((l) => l.replace(/^.*?LECLERC/i, '').replace(/E\.\s?LECLERC/gi, '').trim()).find((v) => /\p{L}{2}/u.test(v))
-  if (nom && !ville) ville = tete.map((l) => l.match(/^\d{5}\s+(.+)$/)?.[1]).find(Boolean) ?? ''
+  if (nom && !ville) ville = tete.map((l) => l.match(/(?:^|\s)\d{5}\s+(.+)$/)?.[1]).find(Boolean) ?? ''
   ville = (ville ?? '').toLowerCase().replace(/(^|[\s'’-])(\p{L})/gu, (_, a, b) => a + b.toUpperCase())
   return {
     debut: i + 1,
@@ -81,6 +82,7 @@ export function lireTicket(pages) {
         const montant = cents(q[3])
         // Le montant de la ligne fait foi si la division tombe juste.
         ligne = { texte: attente, quantite, prix: quantite && montant % quantite === 0 ? montant / quantite : cents(q[2]) }
+        if (cents(q[2]) !== ligne.prix) ligne.unitaire = cents(q[2]) // l'un des deux est mal lu : recouper tranchera
       } else if (q && premiere && precedente && precedente.quantite * precedente.prix === cents(q[3])) {
         premiere = false // seule la ligne de quantité est répétée
         continue

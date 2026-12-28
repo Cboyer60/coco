@@ -1,7 +1,8 @@
 import { reconnaitre } from './pdf.js'
 
-// Un essai par réglage, comme pour les PDF. Le recadrage peut se tromper de papier : un essai s'en passe.
-export const REGLAGES = [{ largeur: 1786, recadrer: true }, { largeur: 1488, recadrer: true }, { largeur: 1637, recadrer: true }, { largeur: 1786, recadrer: false }]
+// Un essai par réglage, comme pour les PDF. Lisser enlève le grain mais mange les traits fins : on alterne, pour que les erreurs diffèrent.
+// Le recadrage peut se tromper de papier : un essai s'en passe.
+export const REGLAGES = [{ largeur: 1786, recadrer: true, lisser: true }, { largeur: 1637, recadrer: true }, { largeur: 1488, recadrer: true, lisser: true }, { largeur: 1786 }]
 const HAUTEUR_MAX = 6000 // un canvas de plus de 16 Mpx échoue sur iPhone
 
 function dessiner(source, zone, largeur, hauteur, angle = 0) {
@@ -120,7 +121,7 @@ export function inclinaison(points, h) {
   return angle
 }
 
-function preparer(image, { largeur, recadrer }) {
+function preparer(image, { largeur, recadrer, lisser }) {
   const zone = { x: 0, y: 0, l: image.width, h: image.height }
   if (recadrer) {
     const l = 300
@@ -134,7 +135,7 @@ function preparer(image, { largeur, recadrer }) {
   const h = Math.round((l * zone.h) / zone.l)
   const canvas = dessiner(image, zone, l, h)
   const g = gris(canvas)
-  const net = moyenne(g, l, h, 1)
+  const net = lisser ? moyenne(g, l, h, 1) : g
   const fond = moyenne(g, l, h, 25)
   const c = canvas.getContext('2d')
   const sortie = c.createImageData(l, h)
@@ -151,6 +152,26 @@ function preparer(image, { largeur, recadrer }) {
   return droit
 }
 
+const MONTANT = /^-?\d+[.,]\d{2}$/
+// L'OCR confond G et 6 à la fin d'un poids : « 1006 » pour 100G. Un poids est un multiple de 5.
+const POIDS = /(^|[^\d.,-]|[^\d][.,]|,(?=\d{4}))([1-9]\d?[05])6G?(?![\d.,:])/g
+
+// Le décor autour du ticket est lu comme du texte. Les mots sûrs donnent la colonne du ticket : on jette ce qui en sort.
+// lignes : pour chaque ligne lue, ses mots { text, confidence, bbox: { x0, x1 } }. largeur : celle de l'image.
+export function garderTicket(lignes, largeur) {
+  const surs = lignes.flat().filter((m) => MONTANT.test(m.text) || (m.confidence >= 80 && /[\p{L}\d]{3}/u.test(m.text)))
+  const marge = largeur * 0.05
+  // Un bord compte si trois mots sûrs s'y alignent : un mot isolé du décor ne l'élargit pas.
+  const bord = (valeurs) => valeurs.find((v, i) => Math.abs(valeurs[i + 2] - v) <= marge)
+  const gauche = bord(surs.map((m) => m.bbox.x0).sort((a, b) => a - b)) ?? 0
+  const droite = bord(surs.map((m) => m.bbox.x1).sort((a, b) => b - a)) ?? largeur
+  const dedans = ({ text, bbox }) => {
+    const milieu = (bbox.x0 + bbox.x1) / 2
+    return text !== '|' && milieu > gauche - marge && milieu < droite + marge
+  }
+  return lignes.map((l) => l.filter(dedans).map((m) => m.text).join(' ').replace(POIDS, '$1$2G')).filter(Boolean).join('\n')
+}
+
 // Même contrat que lirePdf : une photo par morceau du ticket, de haut en bas.
 export async function lirePhotos(fichiers, reglage, progression = () => {}) {
   const textes = []
@@ -159,7 +180,9 @@ export async function lirePhotos(fichiers, reglage, progression = () => {}) {
     const image = await createImageBitmap(f)
     const canvas = preparer(image, reglage)
     image.close()
-    textes.push(await reconnaitre(canvas, (part) => progression(i + 1, fichiers.length, part)))
+    const { blocks } = await reconnaitre(canvas, (part) => progression(i + 1, fichiers.length, part), { blocks: true })
+    const lignes = (blocks ?? []).flatMap((b) => b.paragraphs.flatMap((p) => p.lines.map((l) => l.words)))
+    textes.push(garderTicket(lignes, canvas.width))
     liberer(canvas)
   }
   return { textes, exact: false }

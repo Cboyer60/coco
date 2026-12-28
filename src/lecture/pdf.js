@@ -33,11 +33,11 @@ const ouvrirOcr = () => {
   return ocr
 }
 
-// avance reçoit la part lue de l'image, de 0 à 1.
-export async function reconnaitre(canvas, avance) {
+// avance reçoit la part lue de l'image, de 0 à 1. Le résultat contient le texte, et avec blocks la place de chaque mot.
+export async function reconnaitre(canvas, avance, sorties) {
   const w = await ouvrirOcr()
   avancer = avance
-  return (await w.recognize(canvas)).data.text
+  return (await w.recognize(canvas, {}, sorties)).data
 }
 
 export async function fermerOcr() {
@@ -68,7 +68,7 @@ export async function lirePdf(fichier, largeur, progression = () => {}) {
       canvas.width = viewport.width
       canvas.height = viewport.height
       await page.render({ canvas, viewport }).promise
-      textes.push(await reconnaitre(canvas, (part) => progression(i, pdf.numPages, part)))
+      textes.push((await reconnaitre(canvas, (part) => progression(i, pdf.numPages, part))).text)
       canvas.width = canvas.height = 0 // Safari libère mal la mémoire des canvas
     }
     return { textes, exact }

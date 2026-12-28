@@ -4,6 +4,7 @@ import { centimes, euros, jour } from '../controle.js'
 import { classer, codesDe, detacherCode, ecartPrix, fusionner, meilleurPrix, mouvements, nomBrut, normaliser, noterReleve, produitsAvecAchats, relierCode, renommer, tousLesPrix } from '../db.js'
 import { RAYONS, parRayon } from '../rayons.js'
 import { fiche, nomLisible, suggerer } from '../suggestions.js'
+import Appareil from './Appareil.vue'
 import Fermer from './Fermer.vue'
 import Nutrition from './Nutrition.vue'
 import PrixProduit from './PrixProduit.vue'
@@ -90,10 +91,9 @@ async function noter() {
   lecture.value = ''
   await charger()
 }
-async function photographierPrix(e) {
-  const [fichier] = e.target.files
-  e.target.value = ''
-  if (!fichier) return
+const appareil = ref(false)
+async function photographierPrix(fichier) {
+  appareil.value = false
   const pour = code.value
   saisie.value = '' // sinon l'ancien prix passerait pour celui de la photo
   prixLus.value = []
@@ -193,9 +193,8 @@ async function reunir(p) {
             </p>
           </div>
           <form class="releve" @submit.prevent="noter">
-            <label class="bouton" :class="{ inactif: lecture === 'Lecture du prix…' }">Photographier l'étiquette
-              <input type="file" accept="image/*" capture="environment" class="cache" :disabled="lecture === 'Lecture du prix…'" @change="photographierPrix" />
-            </label>
+            <button type="button" :disabled="lecture === 'Lecture du prix…'" @click="appareil = true">Photographier l'étiquette</button>
+            <Appareil v-if="appareil" forme="etiquette" @photo="photographierPrix" @fermer="appareil = false" />
             <p role="status" class="etat">{{ lecture }}</p>
             <div v-if="prixLus.length > 1" class="puces" role="group" aria-label="Prix lus sur la photo">
               <button v-for="c in prixLus" :key="c" type="button" :aria-pressed="vu === c" @click="saisie = euros(c)">{{ euros(c) }} €</button>

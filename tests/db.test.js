@@ -41,6 +41,20 @@ it('retient une correction de libellé', async () => {
   expect(p.achats.map((a) => a.prix)).toEqual([210, 200])
 })
 
+it('reconnaît un produit lu à une lettre près sur une photo, jamais à un chiffre près', async () => {
+  await importer(ticket('2026-01-01', 'A', ['PIEMONTAISE PLET 320G', 300], ['MOZZARELLA STE COLOMBE 140G', 200]))
+  const [p, m] = await db.produits.toArray()
+  await renommer(p.id, 'Piémontaise')
+  await renommer(m.id, 'Mozzarella')
+  const photo = ticket('2026-01-08', 'A', ['PIEHONTAISE PLET 320G', 300], ['PIEMONTAISE PLET 520G', 400], ['MOZZARELLA STE COLOMBE 440G', 500])
+  const noms = async (t) => (await nommer(t)).lignes.map((l) => l.texte)
+  expect(await noms(photo)).toEqual(['Piémontaise', 'PIEMONTAISE PLET 520G', 'MOZZARELLA STE COLOMBE 440G'])
+  expect((await noms({ ...photo, exact: true }))[0]).toBe('PIEHONTAISE PLET 320G')
+  await importer(ticket('2026-01-09', 'Leclerc Chambly', ['X', 100]))
+  expect((await nommer({ ...photo, magasin: 'Leclerc Chamely' })).magasin).toBe('Leclerc Chambly')
+  expect((await nommer({ ...photo, magasin: 'Leclerc Persan' })).magasin).toBe('Leclerc Persan')
+})
+
 it('retrouve un produit renommé au ticket suivant', async () => {
   await importer(ticket('2026-01-01', 'A', ['CAROTTES EF 1/2', 93]))
   await renommer((await db.produits.toArray())[0].id, 'Carottes Notre Jardin 265 g')

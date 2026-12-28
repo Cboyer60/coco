@@ -24,13 +24,30 @@ const cleLu = (t, l) => `${t.enseigne}|${normaliser(l.lu)}`
 export const dejaImporte = async (t) =>
   (await db.tickets.filter((x) => x.date === t.date && x.total === t.total && x.nbArticles === t.nbArticles).count()) > 0
 
+// Même texte à une lettre près sur seize (« PIEHONTAISE »). Jamais un chiffre : 100G et 400G sont deux produits.
+function presque(a, b) {
+  if (a.length !== b.length) return false
+  const ecarts = [...a].flatMap((x, i) => (x === b[i] ? [] : [x + b[i]]))
+  return ecarts.length <= a.length / 16 && !ecarts.some((e) => /[\dO]/.test(e)) // O : normaliser y range aussi les zéros
+}
+
 // Prépare un ticket lu : garde le texte de l'OCR et propose le nom déjà connu.
 export async function nommer(t) {
+  const connues = t.exact ? [] : await db.correspondances.where('cle').startsWith(`${t.enseigne}|`).toArray()
   const lignes = await Promise.all(t.lignes.map(async (l) => {
-    const c = await db.correspondances.get(cleLu(t, { lu: l.texte }))
+    const cle = cleLu(t, { lu: l.texte })
+    let c = await db.correspondances.get(cle)
+    if (!c) {
+      const proches = connues.filter((x) => presque(x.cle, cle))
+      if (new Set(proches.map((x) => x.produitId)).size === 1) c = proches[0]
+    }
     return { ...l, lu: l.texte, texte: (c && (await db.produits.get(c.produitId))?.nom) || l.texte }
   }))
-  return { ...t, lignes }
+  // « Leclerc Chamely » : un magasin déjà connu, à une lettre près.
+  const magasins = t.exact ? [] : (await db.tickets.toArray()).map((x) => x.magasin)
+  const lu = normaliser(t.magasin)
+  const magasin = magasins.find((m) => normaliser(m) === lu) ?? magasins.find((m) => presque(`MAGASIN|${normaliser(m)}`, `MAGASIN|${lu}`)) ?? t.magasin
+  return { ...t, magasin, lignes }
 }
 
 async function produitDe(ticket, ligne) {
