@@ -235,3 +235,14 @@ CB SSC 2,65 €`])
   expect(t).toMatchObject({ magasin: 'Marché Frais Ville', date: '2026-01-02', total: 265, nbArticles: 3 })
   expect(t.lignes).toMatchObject([{ texte: 'PAIN TEST', quantite: 2, prix: 80 }, { texte: '2AVET VRAC KILO', prix: 105, poids: 500 }])
 })
+
+it("découpe une ligne même avec un signe parasite après le prix, et l'étoile lue X", () => {
+  const t = lireTicket([`MARCHE FRAIS
+95000 Ville
+02/01/2026 10:11:12 N° Ticket vente 1234
+T Qt Description PU TTC
+D 2X XHAVET 4ERT 0,80) € 1,60 €
+1 LIGNES 2 ARTICLES
+NET TTC 1,60 €`])
+  expect(t.lignes).toMatchObject([{ texte: 'HAVET 4ERT', quantite: 2, prix: 80 }])
+})

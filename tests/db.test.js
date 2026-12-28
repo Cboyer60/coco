@@ -300,3 +300,9 @@ it("propose l'année la plus récente qui n'est pas à venir", () => {
   const le = new Date('2026-12-28T12:00:00Z')
   expect(['2025-11-09', '2020-12-30', '2026-11-09'].map((d) => plusRecente(d, le))).toEqual(['2026-11-09', '2025-12-30', ''])
 })
+
+it('retrouve un nom très abîmé sans proposer un autre produit', async () => {
+  await importer(ticket('2026-01-01', 'A', ['TOMATE GRISETTE', 129], ['TOMATE CERISE VRAC', 200]))
+  const lignes = (await nommer(ticket('2026-01-08', 'A', ['HONATE 4PISETTE', 100], ['TOMME NOIRE', 100]))).lignes
+  expect(lignes.map((l) => l.propose)).toEqual(['TOMATE GRISETTE', undefined])
+})

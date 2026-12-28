@@ -42,7 +42,7 @@ function ressemblant(cles, connues) {
     const possibles = cles.filter((cle) => nombres.every((n) => cle.includes(n)))
     const longueur = x.cle.length - x.cle.indexOf('|') - 1
     const d = Math.min(...possibles.map((cle) => distance(x.cle, cle)))
-    if (longueur >= 6 && d <= longueur / 4) notes.set(x.produitId, Math.min(d, notes.get(x.produitId) ?? d))
+    if (longueur >= 6 && d <= longueur * 0.3) notes.set(x.produitId, Math.min(d, notes.get(x.produitId) ?? d))
   }
   const [premier, second] = [...notes].sort((a, b) => a[1] - b[1])
   return premier && premier[1] !== second?.[1] ? premier[0] : null

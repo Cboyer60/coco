@@ -27,7 +27,7 @@ const MODELES = [
   {
     enseigne: 'Marché Frais',
     nom: /(?:MARCH[EÉ]|[MW]A\S{3}E)\s+FRAIS/i, // encre usée : « WA20HE FRAIS »
-    article: new RegExp(`^\\S{1,2}\\s+([\\dIlZ]+)\\s*[xX]\\s+(.*?\\S)\\s+${PRIX}\\s*\\S{0,2}\\s+${PRIX}${FIN}`),
+    article: new RegExp(`^\\S{1,2}\\s+([\\dIlZ]+)\\s*[xX]\\s+(.*?\\S)\\s+${PRIX}[^\\d\\s]?\\s*\\S{0,2}\\s+${PRIX}${FIN}`),
     // Produit pesé : le nom, puis « NET 0,500 kg x 2,00 €/kg 1,00 € » et la tare « PT 0,004 kg ».
     pesee: new RegExp(`^\\S{2,4}\\s+(\\d+)[.,]\\s?(\\d{3})\\s*[kK]\\S?\\s*[xX×%]\\s*${PRIX}\\s*\\S{0,5}\\s+${PRIX}${FIN}`),
     tare: /^\S{0,3}\s*\d+[.,]\s?\d{3}\s*k\S?$/i,
@@ -126,7 +126,8 @@ export function lireTicket(pages) {
       if (modele.tare?.test(l)) continue
       const q = l.match(QUANTITE)
       const precedente = lignes.at(-1)
-      if (complete) ligne = compter(nettoyer(complete[2]), +complete[1].replace(/[Il]/g, '1').replace(/Z/g, '2'), cents(complete[3]), cents(complete[4]))
+      if (complete) ligne = compter(nettoyer(complete[2]).replace(/^X(?=[^AEIOUY\s])/, ''), // l'étoile est parfois lue X
+         +complete[1].replace(/[Il]/g, '1').replace(/Z/g, '2'), cents(complete[3]), cents(complete[4]))
       else if (pesee && attente) {
         const texte = nettoyer(attente.replace(/^(\S[^\p{L}\d\s]?|\S{2}(?=\s+[x*+]))\s+(x(?=[A-Z\d]))?/u, '')) // « D *OIGNON », l'étoile parfois lue x
         ligne = { texte, quantite: 1, prix: cents(pesee[4]), poids: +(pesee[1] + pesee[2]), kilo: cents(pesee[3]) }
