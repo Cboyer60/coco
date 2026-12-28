@@ -1,7 +1,7 @@
 <script setup>
 import { computed, nextTick, onMounted, ref } from 'vue'
-import { centimes, euros, jour } from '../controle.js'
-import { classer, codesDe, detacherCode, ecartPrix, fusionner, meilleurPrix, mouvements, nomBrut, normaliser, noterReleve, produitsAvecAchats, relierCode, renommer, tousLesPrix } from '../db.js'
+import { centimes, euros, jour, lotDe, unitaire } from '../controle.js'
+import { classer, codesDe, detacherCode, ecartPrix, fixerLot, fusionner, meilleurPrix, mouvements, nomBrut, normaliser, noterNouveau, noterReleve, produitsConnus, relierCode, renommer, tousLesPrix } from '../db.js'
 import { RAYONS, parRayon } from '../rayons.js'
 import { fiche, nomLisible, suggerer } from '../suggestions.js'
 import Appareil from './Appareil.vue'
@@ -22,6 +22,23 @@ const code = ref('') // dernier code scanné
 const saisie = ref('') // prix vu en rayon, tel que tapé
 const vu = computed(() => centimes(saisie.value))
 const magasin = ref('')
+const nouveau = ref(null) // { nom, lot } d'un produit jamais acheté, dont on note le prix ; lot : seulement s'il est corrigé à la main
+const lot = computed(() => scanne.value?.lot ?? nouveau.value?.lot ?? lotDe(nouveau.value?.nom ?? ''))
+// Code d'une bouteille ou d'une canette seule, alors que le ticket donne le prix du pack.
+const uniteScannee = computed(() => lot.value > 1 && /\d\s*(ml|cl|l)\b/i.test(connu.value?.quantite ?? '') && lotDe(connu.value.quantite) === 1)
+// [prix en grand, l'autre en petit]
+const lesPrix = (prix) => {
+  const unite = `${euros(unitaire(prix, lot.value))} € l'unité`
+  if (lot.value < 2) return [`${euros(prix)} €`]
+  return uniteScannee.value ? [unite, `${euros(prix)} € le lot de ${lot.value}`] : [`${euros(prix)} €`, `lot de ${lot.value}, ${unite}`]
+}
+const choixSeul = ref(null) // le prix vu vaut pour une unité (true) ou pour le lot (false), si on l'a dit
+// Sinon, on devine : du prix de l'unité et de celui du lot, lequel est le plus proche ?
+const seul = computed(() => {
+  if (lot.value < 2) return false
+  const reference = scanne.value?.dernier.prix
+  return choixSeul.value ?? (reference && vu.value > 0 ? vu.value ** 2 * lot.value < reference ** 2 : uniteScannee.value)
+})
 const prixLus = ref([]) // prix trouvés sur la photo de l'étiquette
 const lecture = ref('') // état de cette lecture
 const nomCherche = ref('') // produit à relier au code scanné
@@ -36,7 +53,7 @@ const nomPropose = computed(() => {
 const note = ref('') // confirmation après enregistrement
 
 async function charger() {
-  produits.value = await produitsAvecAchats()
+  produits.value = await produitsConnus()
   pret.value = true
 }
 onMounted(charger)
@@ -58,7 +75,7 @@ const groupes = computed(() => parRayon(trouves.value))
 const deplie = (r) => !!recherche.value || rayonOuvert.value === r
 const evolution = (p) => {
   const c = ecartPrix(p)
-  if (c?.dernier.magasin !== p.achats[0].magasin) return null // le prix affiché vient d'un autre magasin
+  if (c?.dernier.magasin !== p.dernier.magasin) return null // le prix affiché vient d'un autre magasin
   return { hausse: c.ecart > 0, texte: `${c.ecart > 0 ? '▲ +' : '▼ −'}${euros(Math.abs(c.ecart))} €` }
 }
 const pourcent = (m) => `${m.ecart > 0 ? '+' : '−'}${(Math.abs(m.ecart / m.precedent.prix) * 100).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} %`
@@ -67,13 +84,13 @@ const meilleur = computed(() => scanne.value && meilleurPrix(tousLesPrix(scanne.
 const comparaison = computed(() => {
   if (!Number.isInteger(vu.value) || !scanne.value) return ''
   const dire = (prix, quoi) => {
-    const ecart = vu.value - prix
+    const ecart = (seul.value ? vu.value * lot.value : vu.value) - prix
     return ecart ? `${euros(Math.abs(ecart))} € de ${ecart > 0 ? 'plus' : 'moins'} que ${quoi}` : `même prix que ${quoi}`
   }
-  const dernier = scanne.value.achats[0].prix
+  const dernier = scanne.value.dernier.prix
   const { prix } = meilleur.value.achat
-  const phrase = [dire(dernier, 'ton dernier achat'), prix !== dernier && dire(prix, 'ton meilleur prix')].filter(Boolean).join(', ')
-  return `${phrase[0].toUpperCase()}${phrase.slice(1)}.`
+  const phrase = [dire(dernier, scanne.value.dernier.vu ? 'le dernier prix vu' : 'ton dernier achat'), prix !== dernier && dire(prix, 'ton meilleur prix')].filter(Boolean).join(', ')
+  return `${phrase[0].toUpperCase()}${phrase.slice(1)}${lot.value > 1 ? `, pour ${lot.value} unités` : ''}.`
 })
 
 // Magasins connus, du plus récemment utilisé au plus ancien.
@@ -83,9 +100,12 @@ const aujourdhui = () => new Date().toLocaleDateString('sv') // AAAA-MM-JJ
 async function noter() {
   const lieu = connus.value.find((m) => normaliser(m) === normaliser(magasin.value)) ?? magasin.value.trim()
   const phrase = comparaison.value
-  await noterReleve(scanne.value.id, { date: aujourdhui(), magasin: lieu, prix: vu.value })
+  const releve = { date: aujourdhui(), magasin: lieu, prix: vu.value, lot: lot.value, seul: seul.value }
+  if (scanne.value) await noterReleve(scanne.value.id, releve)
+  else await noterNouveau(nouveau.value.nom, code.value, releve)
   magasin.value = lieu // reste proposé pour le produit suivant
-  note.value = `Enregistré : ${euros(vu.value)} € à ${lieu}. ${phrase}`
+  note.value = `Enregistré : ${euros(vu.value)} €${lot.value < 2 ? '' : seul.value ? " l'unité" : ` le lot de ${lot.value}`} à ${lieu}. ${phrase}`
+  choixSeul.value = null
   saisie.value = ''
   prixLus.value = []
   lecture.value = ''
@@ -111,6 +131,16 @@ async function photographierPrix(fichier) {
   if (lus.length) saisie.value = euros(lus[0])
   lecture.value = lus.length ? 'Prix lu sur la photo : vérifie-le.' : 'Prix illisible. Reprends la photo de plus près, ou tape le prix.'
 }
+function commencer() {
+  nouveau.value = { nom: connu.value ? nomLisible(connu.value) : '' }
+}
+async function changerLot(produit, e) {
+  const n = Math.round(Number(e.target.value))
+  if (n < 1 || n > 99) return (e.target.value = produit.lot ?? lot.value)
+  if (!produit.id) return (produit.lot = n)
+  await fixerLot(produit.id, n)
+  await charger()
+}
 const resultat = ref(null)
 function scanner() {
   scan.value = true
@@ -128,6 +158,8 @@ async function codeLu(c) {
   lecture.value = ''
   nomCherche.value = ''
   connu.value = null
+  nouveau.value = null
+  choixSeul.value = null
   await nextTick()
   resultat.value?.focus()
   const f = await fiche(c).catch(console.error) // base absente : il reste la recherche à la main
@@ -174,8 +206,8 @@ async function reunir(p) {
 <template>
   <section>
     <h1>Prix</h1>
-    <p v-if="pret && !produits.length" class="discret">Aucun ticket enregistré. Commence par l'onglet Tickets.</p>
-    <template v-if="produits.length">
+    <p v-if="pret && !produits.length" class="discret">Aucun prix enregistré. Ajoute un ticket dans l'onglet Tickets, ou scanne un produit en magasin.</p>
+    <template v-if="pret">
       <button v-if="!scan && !code" class="principal scan" @click="scanner">Scanner un code-barres</button>
       <Scanner v-if="scan" @code="codeLu" @fermer="scan = false" />
       <div v-if="code" ref="resultat" class="carte scanne" tabindex="-1" aria-label="Produit scanné">
@@ -186,49 +218,65 @@ async function reunir(p) {
             <span class="nom"><small>Renommer d'après Open Food Facts</small>{{ nomPropose }}</span>
           </button>
           <div class="tuiles">
-            <p>Dernier achat <b>{{ euros(scanne.achats[0].prix) }} €</b><small>{{ scanne.achats[0].magasin }}, {{ jour(scanne.achats[0].date) }}</small></p>
+            <p>{{ scanne.dernier.vu ? 'Dernier prix vu' : 'Dernier achat' }}
+              <b>{{ lesPrix(scanne.dernier.prix)[0] }}</b>
+              <small v-if="lot > 1">{{ lesPrix(scanne.dernier.prix)[1] }}</small>
+              <small>{{ scanne.dernier.magasin }}, {{ jour(scanne.dernier.date) }}</small>
+            </p>
             <p class="bon">
               {{ meilleur.recent ? 'Meilleur prix, 30 jours' : 'Meilleur prix, plus ancien' }}
-              <b>{{ euros(meilleur.achat.prix) }} €</b><small>{{ meilleur.achat.magasin }}, {{ jour(meilleur.achat.date) }}{{ meilleur.achat.vu ? ', vu en rayon' : '' }}</small>
+              <b>{{ lesPrix(meilleur.achat.prix)[0] }}</b>
+              <small v-if="lot > 1">{{ lesPrix(meilleur.achat.prix)[1] }}</small>
+              <small>{{ meilleur.achat.magasin }}, {{ jour(meilleur.achat.date) }}{{ meilleur.achat.vu ? ', vu en rayon' : '' }}</small>
             </p>
           </div>
-          <form class="releve" @submit.prevent="noter">
-            <button type="button" :disabled="lecture === 'Lecture du prix…'" @click="appareil = true">Photographier l'étiquette</button>
-            <Appareil v-if="appareil" forme="etiquette" @photo="photographierPrix" @fermer="appareil = false" />
-            <p role="status" class="etat">{{ lecture }}</p>
-            <div v-if="prixLus.length > 1" class="puces" role="group" aria-label="Prix lus sur la photo">
-              <button v-for="c in prixLus" :key="c" type="button" :aria-pressed="vu === c" @click="saisie = euros(c)">{{ euros(c) }} €</button>
-            </div>
-            <label>Prix vu en rayon (€) <input v-model="saisie" inputmode="decimal" autocomplete="off" @input="note = ''" /></label>
-            <label>Magasin <input v-model="magasin" list="magasins" placeholder="Ex. : Lidl Persan" autocomplete="off" /></label>
-            <datalist id="magasins"><option v-for="m in connus" :key="m" :value="m"></option></datalist>
-            <div v-if="connus.length" class="puces" role="group" aria-label="Magasins récents">
-              <button v-for="m in connus.slice(0, 3)" :key="m" type="button" :aria-pressed="magasin === m" @click="magasin = m">{{ m }}</button>
-            </div>
-            <p role="status" class="etat">{{ note || [comparaison, vu > 0 && !magasin.trim() && 'Choisis le magasin pour enregistrer.'].filter(Boolean).join(' ') }}</p>
-            <button class="principal" :disabled="!(vu > 0) || !magasin.trim()">Enregistrer ce prix</button>
-          </form>
         </template>
         <template v-else>
           <header class="titre"><h2>{{ connu ? connu.nom : 'Code inconnu' }}</h2><Fermer @click="code = ''" /></header>
           <p v-if="connu"><small>{{ [connu.marque, connu.quantite].filter(Boolean).join(', ') }} · d'après Open Food Facts</small></p>
+          <template v-if="!nouveau">
           <p>{{ proposes.length ? "C'est lequel sur tes tickets ?" : 'Choisis le produit de tes tickets.' }} Une seule fois, l'appli s'en souviendra. <small>{{ code }}</small></p>
           <ul v-if="proposes.length" class="proposes">
             <li v-for="p in proposes" :key="p.id">
-              <button type="button" @click="relier(p)"><span class="nom">{{ p.nom }}</span><b class="nombre">{{ euros(p.achats[0].prix) }} €</b></button>
+              <button type="button" @click="relier(p)"><span class="nom">{{ p.nom }}</span><b class="nombre">{{ euros(p.dernier.prix) }} €</b></button>
             </li>
           </ul>
           <form class="releve" @submit.prevent="relier(aRelier)">
             <label>{{ proposes.length ? 'Un autre produit' : 'Produit' }} <input v-model="nomCherche" list="produits-connus" placeholder="Tape une partie du nom" autocomplete="off" /></label>
-            <datalist id="produits-connus"><option v-for="x in produits" :key="x.id" :value="x.nom">{{ euros(x.achats[0].prix) }} €</option></datalist>
+            <datalist id="produits-connus"><option v-for="x in produits" :key="x.id" :value="x.nom">{{ euros(x.dernier.prix) }} €</option></datalist>
             <button :class="{ principal: !proposes.length }" :disabled="!aRelier">C'est ce produit</button>
           </form>
+          <button type="button" :class="{ principal: !produits.length }" @click="commencer">Jamais acheté : noter son prix en rayon</button>
+          </template>
         </template>
+        <form v-if="scanne || nouveau" class="releve" @submit.prevent="noter">
+          <label v-if="!scanne">Nom <input v-model="nouveau.nom" autocomplete="off" /></label>
+          <button type="button" :disabled="lecture === 'Lecture du prix…'" @click="appareil = true">Photographier l'étiquette</button>
+          <Appareil v-if="appareil" forme="etiquette" @photo="photographierPrix" @fermer="appareil = false" />
+          <p role="status" class="etat">{{ lecture }}</p>
+          <div v-if="prixLus.length > 1" class="puces" role="group" aria-label="Prix lus sur la photo">
+            <button v-for="c in prixLus" :key="c" type="button" :aria-pressed="vu === c" @click="saisie = euros(c)">{{ euros(c) }} €</button>
+          </div>
+          <label>Prix vu en rayon (€) <input v-model="saisie" inputmode="decimal" autocomplete="off" @input="note = ''" /></label>
+          <div v-if="lot > 1" class="puces" role="group" aria-label="Ce prix est pour">
+            <button type="button" :aria-pressed="seul" @click="choixSeul = true">Pour 1 unité</button>
+            <button type="button" :aria-pressed="!seul" @click="choixSeul = false">Pour le lot de {{ lot }}</button>
+          </div>
+          <label>Unités dans le lot <input type="number" inputmode="numeric" min="1" max="99" :value="lot" @change="changerLot(scanne || nouveau, $event)" /></label>
+          <label>Magasin <input v-model="magasin" list="magasins" placeholder="Ex. : Lidl Persan" autocomplete="off" /></label>
+          <datalist id="magasins"><option v-for="m in connus" :key="m" :value="m"></option></datalist>
+          <div v-if="connus.length" class="puces" role="group" aria-label="Magasins récents">
+            <button v-for="m in connus.slice(0, 3)" :key="m" type="button" :aria-pressed="magasin === m" @click="magasin = m">{{ m }}</button>
+          </div>
+          <p role="status" class="etat">{{ note || [comparaison, vu > 0 && !magasin.trim() && 'Choisis le magasin pour enregistrer.'].filter(Boolean).join(' ') }}</p>
+          <button class="principal" :disabled="!(vu > 0) || !magasin.trim() || !(scanne || nouveau.nom.trim())">Enregistrer ce prix</button>
+        </form>
         <Nutrition :code="code" />
         <button v-if="scanne" type="button" class="lien" @click="detacher">Ce n'est pas ce produit</button>
         <button type="button" @click="scanner">Scanner un autre produit</button>
       </div>
 
+      <template v-if="produits.length">
       <h2>Ce qui a bougé</h2>
       <div class="onglets" role="group" aria-label="Changements de prix">
         <button v-for="(titre, v) in VUES" :key="v" :aria-pressed="vue === v" @click="choix = v; toutVoir = false">{{ titre }} <small>{{ bouge[v].length }}</small></button>
@@ -264,14 +312,16 @@ async function reunir(p) {
       <ul v-if="deplie(r)" class="produits">
         <li v-for="x in l" :key="x.id">
           <button class="ligne" aria-haspopup="dialog" @click="ouvert = x.id; cible = ''">
-            <span class="nom">{{ x.nom }}<small>{{ x.achats[0].magasin }}, {{ jour(x.achats[0].date) }}</small></span>
-            <span class="nombre"><b>{{ euros(x.achats[0].prix) }} €</b>
+            <span class="nom">{{ x.nom }}<small>{{ x.dernier.magasin }}, {{ jour(x.dernier.date) }}{{ x.dernier.vu ? ', vu en rayon' : '' }}</small></span>
+            <span class="nombre"><b>{{ euros(x.dernier.prix) }} €</b>
               <span v-if="evolution(x)" class="badge" :class="{ hausse: evolution(x).hausse }">{{ evolution(x).texte }}</span>
             </span>
           </button>
         </li>
       </ul>
       </section>
+
+      </template>
 
       <dialog v-if="p" class="fenetre" aria-labelledby="titre-fenetre" @vue:mounted="({ el }) => el.showModal()" @close="ouvert = null" @click.self="$event.target.close()">
         <div>
@@ -292,6 +342,7 @@ async function reunir(p) {
               </select>
               <small v-if="p.devine">{{ p.rayon === 'À classer' ? "Rayon inconnu : choisis-le, l'appli s'en souvient." : "Deviné d'après le nom. Corrige-le si besoin." }}</small>
             </label>
+            <label>Unités dans le lot <input type="number" inputmode="numeric" min="1" max="99" :value="p.lot" @change="changerLot(p, $event)" /></label>
             <label>Nom affiché <input :value="p.nom" @change="changerNom(p, $event)" /></label>
             <label>C'est le même produit que
               <select v-model="cible">

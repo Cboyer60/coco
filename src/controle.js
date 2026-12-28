@@ -25,3 +25,10 @@ export function centimes(texte) {
 }
 
 export const jour = (d) => d.split('-').reverse().join('/')
+
+// Unités d'un pack d'après son nom : « 6X75CL », « 4 x 1,5 l », « OEUFS X12 ». 1 si rien ne l'indique.
+export function lotDe(nom) {
+  const n = nom.match(/(?<!\d|\d[.,])(\d{1,2})\s*[x*×]\s*[.,]?\d+(?:[.,]\d+)?\s*(?:kg|gr?|lt?|cl|ml)(?![a-z])/i) ?? nom.match(/(?<!\w)x\s?(\d{1,2})(?!\w)/i)
+  return Math.max(1, +(n?.[1] ?? 1))
+}
+export const unitaire = (prix, lot) => Math.round(prix / lot)

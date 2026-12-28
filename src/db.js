@@ -1,6 +1,6 @@
 import { lireCode } from './code.js'
 import Dexie from 'dexie'
-import { controler } from './controle.js'
+import { controler, lotDe } from './controle.js'
 import { rayonDe } from './rayons.js'
 
 export const db = new Dexie('tickets')
@@ -91,8 +91,9 @@ export async function lignesDe(ticketId) {
   return lignes.map((l, i) => ({ ...l, nom: produits[i]?.nom ?? (l.lu || 'Remise') }))
 }
 
-// Produits achetés au moins une fois, avec leurs achats du plus récent au plus ancien.
-export async function produitsAvecAchats() {
+// Produits achetés ou vus en rayon, avec leurs achats du plus récent au plus ancien.
+// dernier : le prix de référence, celui du dernier achat, sinon le dernier vu en rayon. lot : unités comprises dans ce prix.
+export async function produitsConnus() {
   const [tickets, lignes, produits] = await Promise.all([db.tickets.toArray(), db.lignes.toArray(), db.produits.toArray()])
   const parTicket = new Map(tickets.map((t) => [t.id, t]))
   const parProduit = new Map(produits.map((p) => [p.id, { ...p, achats: [] }]))
@@ -101,9 +102,10 @@ export async function produitsAvecAchats() {
     parProduit.get(l.produitId)?.achats.push({ ticketId: l.ticketId, date, heure, magasin, lu: l.lu, rayon: l.rayon, quantite: l.quantite, prix: l.prix })
   }
   return [...parProduit.values()]
-    .filter((p) => p.achats.length)
+    .filter((p) => p.achats.length || p.releves?.length)
     .map((p) => ({ ...p, achats: p.achats.sort((a, b) => (b.date + b.heure).localeCompare(a.date + a.heure)) }))
-    .map((p) => ({ ...p, ticket: p.achats[0].lu || p.nom })) // nom imprimé, gardé même si le produit est renommé
+    .map((p) => ({ ...p, ticket: p.achats[0]?.lu || p.nom, dernier: p.achats[0] ?? tousLesPrix(p)[0] }))
+    .map((p) => ({ ...p, lot: p.lot ?? lotDe(`${p.ticket} ${p.nom}`) })) // nom imprimé, gardé même si le produit est renommé
     // Les règles de rayon connaissent les abréviations des tickets ; le nom corrigé rattrape une photo mal lue.
     .map((p) => ({ ...p, ...rayonDe(`${p.ticket} ${p.nom}`, p.achats.find((a) => a.rayon)?.rayon, p.rayon) }))
     .sort((a, b) => a.nom.localeCompare(b.nom, 'fr'))
@@ -124,12 +126,28 @@ export function ecartPrix({ achats }) {
 }
 
 // Prix vu en rayon, sans achat. Rangés sur le produit ; un seul par magasin et par jour, le dernier remplace.
-export const noterReleve = (id, { date, magasin, prix }) =>
+// Tous les prix d'un produit sont ceux du lot, pour se comparer. seul : le prix vu est celui d'une unité, gardé dans unite.
+export const noterReleve = (id, { date, magasin, prix, lot = 1, seul = false }) =>
   db.transaction('rw', db.produits, async () => {
     if (!magasin.trim() || !Number.isInteger(prix) || prix <= 0) throw new Error('Il manque le prix ou le magasin.')
-    const releve = { date, magasin: magasin.trim(), prix }
+    const releve = { date, magasin: magasin.trim(), prix: seul ? prix * lot : prix, ...(seul && { unite: prix }) }
     const { releves = [] } = await db.produits.get(id)
-    await db.produits.update(id, { releves: [releve, ...releves.filter((r) => !memeReleve(r, releve))] })
+    await db.produits.update(id, { ...(seul && { lot }), releves: [releve, ...releves.filter((r) => !memeReleve(r, releve))] })
+  })
+// Produit jamais acheté : créé avec son code-barres et son premier prix vu en rayon.
+export const noterNouveau = (nom, code, releve) =>
+  db.transaction('rw', db.produits, async () => {
+    const cle = normaliser(nom)
+    if (!cle) throw new Error('Il manque le nom.')
+    const id = (await db.produits.where('cle').equals(cle).first())?.id ?? (await db.produits.add({ nom: nom.trim(), cle }))
+    await relierCode(id, code)
+    await fixerLot(id, releve.lot)
+    await noterReleve(id, releve)
+  })
+export const fixerLot = (id, lot) =>
+  db.produits.where('id').equals(id).modify((p) => {
+    p.lot = lot
+    for (const r of p.releves ?? []) if (r.unite) r.prix = r.unite * lot
   })
 export const retirerReleve = (id, releve) =>
   db.produits.where('id').equals(id).modify((p) => { p.releves = p.releves.filter((r) => !memeReleve(r, releve)) })
@@ -242,6 +260,7 @@ export const fusionner = (source, cible) =>
     const [s, c] = await db.produits.bulkGet([source, cible])
     if (s) await db.produits.update(cible, avecCodes([...codesDe(c), ...codesDe(s)]))
     if (s?.rayon && !c.rayon) await db.produits.update(cible, { rayon: s.rayon })
+    if (s?.lot && !c.lot) await db.produits.update(cible, { lot: s.lot })
     if (s?.releves) await db.produits.update(cible, { releves: [...(c.releves ?? []), ...s.releves] })
     await db.produits.delete(source)
   })
@@ -267,7 +286,7 @@ export async function restaurer(json) {
     const tickets = new Set(d.tickets.map((x) => x?.id))
     const produits = new Set(d.produits.map((x) => x?.id))
     valide = d.tickets.every((t) => typeof t?.date === 'string' && typeof t.magasin === 'string')
-      && d.produits.every((p) => typeof p?.nom === 'string' && (p.codes === undefined || Array.isArray(p.codes)) && (p.releves === undefined || (Array.isArray(p.releves)
+      && d.produits.every((p) => typeof p?.nom === 'string' && (p.codes === undefined || Array.isArray(p.codes)) && (p.lot === undefined || (Number.isInteger(p.lot) && p.lot > 0)) && (p.releves === undefined || (Array.isArray(p.releves)
         && p.releves.every((r) => typeof r?.date === 'string' && typeof r.magasin === 'string' && Number.isInteger(r.prix)))))
       && d.lignes.every((l) => tickets.has(l?.ticketId) && (l.produitId === null || produits.has(l.produitId))
         && Number.isInteger(l.prix) && Number.isInteger(l.quantite))

@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { euros } from '../controle.js'
-import { db, normaliser, produitsAvecAchats } from '../db.js'
+import { db, normaliser, produitsConnus } from '../db.js'
 import { RAYONS, parRayon, rayonDe } from '../rayons.js'
 
 const produits = ref([])
@@ -13,12 +13,12 @@ const message = ref('')
 
 const charger = async () => (liste.value = await db.liste.toArray())
 onMounted(async () => {
-  produits.value = await produitsAvecAchats()
+  produits.value = await produitsConnus()
   await charger()
 })
 
 const parId = computed(() => new Map(produits.value.map((p) => [p.id, p])))
-const prix = (x) => parId.value.get(x.produitId)?.achats[0].prix
+const prix = (x) => parId.value.get(x.produitId)?.dernier.prix
 const nom = (x) => parId.value.get(x.produitId)?.nom ?? x.texte
 const somme = (l) => l.reduce((s, x) => s + (prix(x) ?? 0) * x.quantite, 0)
 const sansPrix = computed(() => liste.value.filter((x) => prix(x) === undefined).length)
@@ -29,7 +29,7 @@ const groupes = computed(() => parRayon(liste.value.filter((x) => !x.coche)
 const fois = (p) => new Set(p.achats.map((a) => a.ticketId)).size
 const dedans = computed(() => new Map(liste.value.filter((x) => !x.coche).map((x) => [x.produitId, x.quantite])))
 const parFrequence = computed(() => [...produits.value].sort((a, b) => fois(b) - fois(a)))
-const parHabitude = computed(() => parFrequence.value.filter((p) => !dedans.value.has(p.id)))
+const parHabitude = computed(() => parFrequence.value.filter((p) => p.achats.length && !dedans.value.has(p.id)))
 const PAGE = 8
 const montres = ref(PAGE)
 const habituels = computed(() => parHabitude.value.slice(0, montres.value))
@@ -111,7 +111,7 @@ onBeforeUnmount(() => {
       </form>
       <ul v-if="suggestions.length" class="propositions" aria-label="Tes produits">
         <li v-for="p in suggestions" :key="p.id">
-          <button @click="choisir(p.nom)"><span class="nom">{{ p.nom }}<small v-if="dedans.has(p.id)"> déjà dans la liste, ×{{ dedans.get(p.id) }}</small></span><span class="nombre">{{ euros(p.achats[0].prix) }} €</span></button>
+          <button @click="choisir(p.nom)"><span class="nom">{{ p.nom }}<small v-if="dedans.has(p.id)"> déjà dans la liste, ×{{ dedans.get(p.id) }}</small></span><span class="nombre">{{ euros(p.dernier.prix) }} €</span></button>
         </li>
       </ul>
       <p v-if="!liste.length" class="discret">
@@ -122,7 +122,7 @@ onBeforeUnmount(() => {
       <div class="carte bilan">
         <p><span><b>{{ pris.length }} sur {{ liste.length }}</b> dans le panier</span> <span class="nombre">{{ euros(somme(pris)) }} € sur <b>{{ euros(somme(liste)) }} €</b></span></p>
         <progress :value="pris.length" :max="liste.length" aria-label="Articles pris"></progress>
-        <small>Au prix de ton dernier achat{{ sansPrix ? `, ${sansPrix} article${sansPrix > 1 ? 's' : ''} sans prix connu` : '' }}.</small>
+        <small>Au prix de ton dernier achat, sinon vu en rayon{{ sansPrix ? `, ${sansPrix} article${sansPrix > 1 ? 's' : ''} sans prix connu` : '' }}.</small>
         <div class="actions gauche">
           <button :class="{ principal: !courses }" @click="basculer">{{ courses ? 'Quitter le mode magasin' : 'En magasin' }}</button>
           <button v-if="!courses && groupes.length" @click="partager">Partager</button>
@@ -163,7 +163,7 @@ onBeforeUnmount(() => {
       <h2>Achetés souvent</h2>
       <div class="habituels">
         <button v-for="p in habituels" :key="p.id" :aria-label="`Ajouter ${p.nom}`" @click="ajouter(p.nom)">
-          <span class="nom">{{ p.nom }}</span><small>{{ euros(p.achats[0].prix) }} €</small>
+          <span class="nom">{{ p.nom }}</span><small>{{ euros(p.dernier.prix) }} €</small>
         </button>
       </div>
       <button v-if="parHabitude.length > montres" class="suite" @click="montres += PAGE">Voir plus</button>

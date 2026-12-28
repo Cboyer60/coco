@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto'
 import { beforeEach, expect, it } from 'vitest'
-import { classer, codesDe, db, dejaImporte, enregistrerTicket, exporter, fusionner, importerCorrespondances, lignesDe, meilleurPrix, mouvements, nommer, normaliser, noterReleve, produitsAvecAchats, relierCode, renommer, restaurer, retirerReleve, supprimerTicket, tousLesPrix } from '../src/db.js'
+import { classer, codesDe, db, dejaImporte, enregistrerTicket, exporter, fixerLot, fusionner, importerCorrespondances, lignesDe, meilleurPrix, mouvements, nommer, normaliser, noterNouveau, noterReleve, produitsConnus, relierCode, renommer, restaurer, retirerReleve, supprimerTicket, tousLesPrix } from '../src/db.js'
 
 let n = 0
 const ticket = (date, magasin, ...lignes) => ({
@@ -38,7 +38,7 @@ it('retient une correction de libellé', async () => {
   const suivant = await nommer(ticket('2026-01-08', 'A', ['RAV1OLO', 210]))
   expect(suivant.lignes[0].texte).toBe('Ravioli')
   await enregistrerTicket(suivant)
-  const [p, ...reste] = await produitsAvecAchats()
+  const [p, ...reste] = await produitsConnus()
   expect(reste).toEqual([])
   expect(p.achats.map((a) => a.prix)).toEqual([210, 200])
 })
@@ -61,7 +61,7 @@ it('retrouve un produit renommé au ticket suivant', async () => {
   await importer(ticket('2026-01-01', 'A', ['CAROTTES EF 1/2', 93]))
   await renommer((await db.produits.toArray())[0].id, 'Carottes Notre Jardin 265 g')
   await importer(ticket('2026-01-08', 'A', ['CAROTTES EF 1/2', 95]))
-  const produits = await produitsAvecAchats()
+  const produits = await produitsConnus()
   expect(produits.map((p) => [p.nom, p.achats.length])).toEqual([['Carottes Notre Jardin 265 g', 2]])
 })
 
@@ -69,15 +69,15 @@ it('compare dans le même magasin avant un autre', async () => {
   await importer(ticket('2026-01-01', 'A', ['X', 100]))
   await importer(ticket('2026-01-05', 'B', ['X', 90]))
   await importer(ticket('2026-01-09', 'A', ['X', 110]))
-  expect(mouvements(await produitsAvecAchats()).hausses).toMatchObject([{ ecart: 10 }])
+  expect(mouvements(await produitsConnus()).hausses).toMatchObject([{ ecart: 10 }])
   await importer(ticket('2026-01-10', 'C', ['X', 120]))
-  expect(mouvements(await produitsAvecAchats()).hausses).toMatchObject([{ ecart: 10, dernier: { magasin: 'A' } }]) // C est un autre magasin, pas une hausse
+  expect(mouvements(await produitsConnus()).hausses).toMatchObject([{ ecart: 10, dernier: { magasin: 'A' } }]) // C est un autre magasin, pas une hausse
 })
 
 it('ignore les articles au poids et les remises', async () => {
   await importer(ticket('2026-01-01', 'A', ['STEAK', 800], ['STEAK', 1000], ['REMISE', -100]))
   await importer(ticket('2026-01-09', 'A', ['STEAK', 1200]))
-  const p = await produitsAvecAchats()
+  const p = await produitsConnus()
   expect(p.map((x) => x.nom)).toEqual(['STEAK'])
   expect(mouvements(p)).toEqual({ hausses: [], baisses: [], ecarts: [] })
 })
@@ -85,11 +85,11 @@ it('ignore les articles au poids et les remises', async () => {
 it('fusionne deux libellés et suit les suivants', async () => {
   await importer(ticket('2026-01-01', 'A', ['PATES TEST', 150]))
   await importer(ticket('2026-01-02', 'B', ['PATES TES', 160]))
-  const [a, b] = await produitsAvecAchats()
+  const [a, b] = await produitsConnus()
   await db.liste.add({ produitId: a.id, texte: a.nom, quantite: 1, coche: false })
   await fusionner(a.id, b.id)
   await importer(ticket('2026-01-03', 'B', ['PATES TES', 170], ['PATES TEST', 170]))
-  const p = await produitsAvecAchats()
+  const p = await produitsConnus()
   expect(p).toHaveLength(1)
   expect(p[0].achats).toHaveLength(4)
   expect((await db.liste.toArray())[0].produitId).toBe(b.id)
@@ -98,7 +98,7 @@ it('fusionne deux libellés et suit les suivants', async () => {
 it('supprime un ticket et permet de le réimporter', async () => {
   const t = ticket('2026-01-01', 'A', ['X', 100])
   await supprimerTicket(await importer(t))
-  expect(await produitsAvecAchats()).toEqual([])
+  expect(await produitsConnus()).toEqual([])
   await importer(t)
   expect(await db.tickets.count()).toBe(1)
 })
@@ -125,8 +125,8 @@ it('refuse une sauvegarde abîmée sans rien effacer', async () => {
 
 it('garde un code-barres sur un seul produit, même après une réunion', async () => {
   await importer(ticket('2026-01-01', 'A', ['X', 100], ['Y', 50], ['Z', 30]))
-  const codes = async () => Object.fromEntries((await produitsAvecAchats()).map((p) => [p.nom, p.code || '']))
-  const id = async (nom) => (await produitsAvecAchats()).find((p) => p.nom === nom).id
+  const codes = async () => Object.fromEntries((await produitsConnus()).map((p) => [p.nom, p.code || '']))
+  const id = async (nom) => (await produitsConnus()).find((p) => p.nom === nom).id
   await relierCode(await id('X'), '4006381333931')
   await relierCode(await id('Y'), '4006381333931')
   expect(await codes()).toEqual({ X: '', Y: '4006381333931', Z: '' })
@@ -143,7 +143,7 @@ it('trouve le meilleur prix des 30 derniers jours, sinon de tout l’historique'
 
 it('garde les prix vus en rayon, sans les compter comme des achats', async () => {
   await importer(ticket('2026-01-01', 'A', ['X', 100], ['Y', 50]))
-  const produit = async (nom) => (await produitsAvecAchats()).find((p) => p.nom === nom)
+  const produit = async (nom) => (await produitsConnus()).find((p) => p.nom === nom)
   const { id } = await produit('X')
   await noterReleve(id, { date: '2026-01-09', magasin: 'Lidl', prix: 95 })
   await noterReleve(id, { date: '2026-01-09', magasin: ' Lidl ', prix: 90 }) // corrigé le jour même
@@ -151,7 +151,7 @@ it('garde les prix vus en rayon, sans les compter comme des achats', async () =>
   expect(p.achats).toHaveLength(1)
   expect(tousLesPrix(p).map((x) => [x.magasin, x.prix, !!x.vu])).toEqual([['Lidl', 90, true], ['A', 100, false]])
   expect(meilleurPrix(tousLesPrix(p), new Date(2026, 0, 10)).achat).toMatchObject({ magasin: 'Lidl', prix: 90 })
-  expect(mouvements(await produitsAvecAchats())).toMatchObject({ hausses: [], ecarts: [{ ecart: 10 }] }) // moins cher chez Lidl
+  expect(mouvements(await produitsConnus())).toMatchObject({ hausses: [], ecarts: [{ ecart: 10 }] }) // moins cher chez Lidl
   for (const faux of [{ magasin: ' ', prix: 90 }, { magasin: 'Lidl', prix: null }, { magasin: 'Lidl', prix: 0 }])
     await expect(noterReleve(id, { date: '2026-01-09', ...faux })).rejects.toThrow('manque')
 
@@ -170,7 +170,7 @@ it('garde les prix vus en rayon, sans les compter comme des achats', async () =>
 
 it('garde le rayon choisi à la main, aussi après une fusion', async () => {
   await importer(ticket('2026-01-01', 'A', ['PAIN DE MIE', 100], ['Y', 50]))
-  const produit = async (nom) => (await produitsAvecAchats()).find((p) => p.nom === nom)
+  const produit = async (nom) => (await produitsConnus()).find((p) => p.nom === nom)
   const p = await produit('PAIN DE MIE')
   expect(p).toMatchObject({ rayon: 'Boulangerie', devine: true })
   await classer(p.id, 'Épicerie sucrée')
@@ -183,7 +183,7 @@ it('sépare hausses, baisses et écarts entre magasins', async () => {
   await importer(ticket('2026-01-01', 'A', ['MONTE', 100], ['BAISSE', 200], ['STABLE', 50]))
   await importer(ticket('2026-01-08', 'A', ['MONTE', 110], ['BAISSE', 150], ['STABLE', 50]))
   await importer(ticket('2026-01-05', 'B', ['STABLE', 40]))
-  const m = mouvements(await produitsAvecAchats())
+  const m = mouvements(await produitsConnus())
   expect(m.hausses.map((x) => [x.produit.nom, x.ecart])).toEqual([['MONTE', 10]])
   expect(m.baisses.map((x) => [x.produit.nom, x.ecart])).toEqual([['BAISSE', -50]])
   expect(m.ecarts.map((x) => [x.produit.nom, x.ecart, x.magasins.map((y) => y.magasin)])).toEqual([['STABLE', 10, ['B', 'A']]])
@@ -193,7 +193,7 @@ it('garde le dernier changement après un rachat au même prix', async () => {
   await importer(ticket('2026-01-01', 'A', ['X', 149]))
   await importer(ticket('2026-01-15', 'A', ['X', 139]))
   await importer(ticket('2026-01-22', 'A', ['X', 139]))
-  expect(mouvements(await produitsAvecAchats()).baisses).toMatchObject([
+  expect(mouvements(await produitsConnus()).baisses).toMatchObject([
     { ecart: -10, precedent: { date: '2026-01-01' }, dernier: { date: '2026-01-15' } },
   ])
 })
@@ -221,7 +221,7 @@ it('importe des noms lisibles, sans toucher aux noms choisis ni mélanger deux p
   expect(await importerCorrespondances(fichier)).toEqual({ relies: 1, renommes: 2 })
   expect(await importerCorrespondances(fichier)).toEqual({ relies: 0, renommes: 0 })
   await importer(ticket('2026-01-08', 'A', ['BLC DINDE X4', 180])) // le ticket suivant retrouve le produit renommé
-  const produits = await produitsAvecAchats()
+  const produits = await produitsConnus()
   expect(produits.map((p) => [p.nom, p.ticket, p.rayon])).toEqual([
     ['Blanc de dinde', 'BLC DINDE X4', 'Charcuterie et traiteur'], ['Mon lait', 'LAIT', 'Crèmerie et frais'],
     ['Papier toilette', 'PH BLANC X 12', 'Hygiène et beauté'], ['PH BLANC,12P', 'PH BLANC,12P', 'Hygiène et beauté'],
@@ -235,4 +235,28 @@ it("donne le détail d'un ticket : ordre imprimé, nom corrigé, remise", async 
   await importer(ticket('2026-01-02', 'A', ['AUTRE', 300]))
   await renommer((await db.produits.where('cle').equals('ZESTE').first()).id, 'Zeste de citron')
   expect((await lignesDe(id)).map((l) => [l.nom, l.lu, l.quantite, l.prix])).toEqual([['Zeste de citron', 'ZESTE', 2, 100], ['AIL', 'AIL', 1, 50], ['REMISE AIL', 'REMISE AIL', 1, -10]])
+})
+
+it("note le prix d'un produit jamais acheté, retrouvé par son code", async () => {
+  await noterNouveau('Compote 4 x 90 g', '3000000000001', { date: '2026-01-05', magasin: 'B', prix: 150, lot: 4 })
+  const [p] = await produitsConnus()
+  expect([p.nom, codesDe(p), p.achats, p.lot]).toEqual(['Compote 4 x 90 g', ['3000000000001'], [], 4])
+  expect(p.dernier).toMatchObject({ prix: 150, magasin: 'B', vu: true })
+  expect(mouvements([p])).toEqual({ hausses: [], baisses: [], ecarts: [] })
+  await restaurer(JSON.stringify(await exporter()))
+  await retirerReleve(p.id, p.releves[0])
+  expect(await produitsConnus()).toEqual([]) // plus aucun prix : il disparaît
+  await noterNouveau('Compote 4 x 90 g', '3000000000001', { date: '2026-01-06', magasin: 'B', prix: 140, lot: 4 })
+  expect(await db.produits.count()).toBe(1)
+})
+
+it("compare une bouteille seule au pack, et suit le nombre d'unités corrigé", async () => {
+  await importer(ticket('2026-01-01', 'A', ['EAU 6X1L5', 300]))
+  const [{ id, lot }] = await produitsConnus()
+  expect(lot).toBe(6)
+  await noterReleve(id, { date: '2026-01-02', magasin: 'B', prix: 60, lot, seul: true })
+  const vu = async () => (await produitsConnus())[0].releves[0].prix
+  expect(await vu()).toBe(360)
+  await fixerLot(id, 8)
+  expect(await vu()).toBe(480)
 })

@@ -106,6 +106,7 @@ th { text-align: left; color: var(--discret); font-weight: 400; }
 th.nombre { text-align: right; }
 td, th { padding: .25rem 0; vertical-align: top; }
 td + td, th + th { padding-left: .7rem; }
+td small, .magasins .nombre small { display: block; }
 td:first-child { white-space: nowrap; }
 
 .scan { position: fixed; z-index: 1; right: 1rem; bottom: calc(72px + env(safe-area-inset-bottom)); min-height: 56px; padding: 0 1.4rem; border-radius: 28px; box-shadow: 0 2px 10px #0006; }
