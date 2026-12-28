@@ -2,6 +2,7 @@ import { lireCode } from './code.js'
 import Dexie from 'dexie'
 import { controler, lotDe, pesee } from './controle.js'
 import { distance } from './lecture/recouper.js'
+import { compterMots, reparer } from './mots.js'
 import { rayonDe } from './rayons.js'
 
 export const db = new Dexie('tickets')
@@ -48,12 +49,13 @@ function ressemblant(cles, modeles) {
   return premier && premier[1] !== second?.[1] ? premier[0] : null
 }
 
-// Prépare un ticket lu : garde le texte de l'OCR et propose le nom déjà connu.
-export async function nommer(t) {
+// Prépare un ticket lu : garde le texte de l'OCR et propose le nom déjà connu ou, avec un lexique, ses mots réparés.
+export async function nommer(t, lexique) {
   const connues = t.exact ? [] : await db.correspondances.where('cle').startsWith(`${t.enseigne}|`).toArray()
   // Un premier ticket mal lu laisse un texte abîmé : le nom corrigé depuis est un meilleur modèle.
   const corriges = (await db.produits.bulkGet([...new Set(connues.map((x) => x.produitId))])).filter(Boolean)
   const modeles = [...connues, ...corriges.map((p) => ({ cle: cleLu(t, { lu: p.nom }), produitId: p.id }))]
+  const dico = lexique && compterMots(lexique.noms, (await db.produits.toArray()).map((p) => p.nom), lexique.marques)
   const lignes = await Promise.all(t.lignes.map(async ({ variantes = [], ...l }) => {
     const cle = cleLu(t, { lu: l.texte })
     let c = await db.correspondances.get(cle)
@@ -62,7 +64,7 @@ export async function nommer(t) {
       if (new Set(proches.map((x) => x.produitId)).size === 1) c = proches[0]
     }
     const proche = !c && ressemblant([cle, ...variantes.map((lu) => cleLu(t, { lu }))], modeles)
-    const propose = proche && (await db.produits.get(proche))?.nom
+    const propose = (proche && (await db.produits.get(proche))?.nom) || (!c && dico && reparer([l.texte, ...variantes], dico))
     return { ...l, ...(propose && { propose }), lu: l.texte, texte: (c && (await db.produits.get(c.produitId))?.nom) || l.texte }
   }))
   // « Leclerc Chamely » : un magasin déjà connu, à une lettre près.

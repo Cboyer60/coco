@@ -29,6 +29,13 @@ export async function fiche(code) {
   return trouverFiche(texte, code)
 }
 
+// Noms et marques de toutes les fiches, pour réparer les mots mal lus.
+export async function lexique() {
+  if (!texte) await charger()
+  const colonnes = texte.split('\n').map((l) => l.split('\t', 3))
+  return { noms: colonnes.map((c) => c[1] ?? ''), marques: colonnes.map((c) => c[2] ?? '') }
+}
+
 const VIDES = new Set(['LES', 'DES', 'AUX', 'AVEC', 'SANS', 'POUR', 'SUR', 'BIO', 'PAR', 'THE'])
 const mots = (s) => [...new Set(s.normalize('NFD').replace(/\p{M}/gu, '').toUpperCase().replaceAll('Œ', 'OE')
   .replace(/([A-Z])\1/g, '$1') // MOZARELLA et MOZZARELLA

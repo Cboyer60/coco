@@ -6,6 +6,7 @@ import { RAYONS, parRayon } from '../rayons.js'
 import { fiche, nomLisible, suggerer } from '../suggestions.js'
 import Appareil from './Appareil.vue'
 import Fermer from './Fermer.vue'
+import Icone from './Icone.vue'
 import Nutrition from './Nutrition.vue'
 import PrixProduit from './PrixProduit.vue'
 import Scanner from './Scanner.vue'
@@ -208,7 +209,7 @@ async function reunir(p) {
     <h1>Prix</h1>
     <p v-if="pret && !produits.length" class="discret">Aucun prix enregistré. Ajoute un ticket dans l'onglet Tickets, ou scanne un produit en magasin.</p>
     <template v-if="pret">
-      <button v-if="!scan && !code" class="principal scan" @click="scanner">Scanner un code-barres</button>
+      <button v-if="!scan && !code" class="principal scan" aria-label="Scanner un code-barres" @click="scanner"><Icone nom="code" />Scanner</button>
       <Scanner v-if="scan" @code="codeLu" @fermer="scan = false" />
       <div v-if="code" ref="resultat" class="carte scanne" tabindex="-1" aria-label="Produit scanné">
         <template v-if="scanne">

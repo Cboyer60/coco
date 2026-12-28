@@ -1,13 +1,15 @@
 <script setup>
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import { installation, installer, mettreAJour, nouvelleVersion } from './appli.js'
 import Donnees from './ecrans/Donnees.vue'
+import Icone from './ecrans/Icone.vue'
 import Historique from './ecrans/Historique.vue'
 import Importer from './ecrans/Importer.vue'
 import Liste from './ecrans/Liste.vue'
 
-const onglets = { importer: 'Tickets', historique: 'Prix', liste: 'Liste', donnees: 'Données' }
+const onglets = { importer: ['Tickets', 'ticket'], historique: ['Prix', 'prix'], liste: ['Liste', 'liste'], donnees: ['Données', 'donnees'] }
 const onglet = ref('importer')
+watch(onglet, () => scrollTo(0, 0), { flush: 'post' })
 </script>
 
 <template>
@@ -23,8 +25,8 @@ const onglet = ref('importer')
     <Donnees v-if="onglet === 'donnees'" />
   </main>
   <nav aria-label="Écrans">
-    <button v-for="(nom, cle) in onglets" :key="cle" :aria-current="onglet === cle ? 'page' : null" @click="onglet = cle">
-      {{ nom }}
+    <button v-for="([nom, icone], cle) in onglets" :key="cle" :aria-current="onglet === cle ? 'page' : null" @click="onglet = cle">
+      <Icone :nom="icone" />{{ nom }}
     </button>
   </nav>
 </template>

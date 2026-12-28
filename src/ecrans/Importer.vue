@@ -6,9 +6,11 @@ import { autoriser, choisirDossier, dossierConnu, marquerLus, nouveauxPdf } from
 import { enteteSur, lireEntetes, plusProbable, recouper } from '../lecture/recouper.js'
 import { lireTicket } from '../lecture/regles.js'
 import { fichiersPartages } from '../partage.js'
+import { lexique } from '../suggestions.js'
 import Appareil from './Appareil.vue'
 import Controle from './Controle.vue'
 import Fermer from './Fermer.vue'
+import Icone from './Icone.vue'
 
 const emit = defineEmits(['enregistre'])
 const aControler = ref([])
@@ -141,7 +143,7 @@ async function importer(fichiers, enPhoto) {
           navigator.storage?.persist?.() // demande au navigateur de ne pas effacer les données
           enregistres.value.push({ id, ticket })
           faits.push(fichiers[i])
-        } else aControler.value.push({ cle: ++numero, ticket: await nommer(ticket) })
+        } else aControler.value.push({ cle: ++numero, ticket: await nommer(ticket, enPhoto && await lexique().catch(console.error)) }) // sans lexique, on perd seulement des propositions
       } catch (e) {
         console.error(e)
         messages.value.push(`${nom} : lecture impossible.`)
@@ -186,22 +188,22 @@ onBeforeUnmount(() => {
 <template>
   <section>
     <h1>Tickets <small class="discret">v{{ version }} bêta</small></h1>
-    <div class="entrees">
+    <div v-show="!aControler.length || etat" class="entrees">
       <template v-if="dossier">
         <button class="principal" :disabled="!!etat || aControler.length > 0" @click="synchroniser(false)">Chercher les nouveaux tickets</button>
         <p class="discret">Dossier « {{ dossier.name }} » <button class="lien" :disabled="!!etat || aControler.length > 0" @click="synchroniser(true)">Changer de dossier</button></p>
       </template>
-      <label class="bouton" :class="{ principal: !dossier && !prises.length, inactif: etat }">
-        Choisir des tickets PDF
-        <input type="file" accept="application/pdf,.pdf" multiple class="cache" :disabled="!!etat" @change="choisir($event, false)" />
-      </label>
+      <button class="tuile" :class="{ principal: !dossier && !prises.length }" :disabled="!!etat" @click="appareil = true"><Icone nom="photo" />{{ prises.length ? 'Photographier la suite' : 'Photographier un ticket' }}</button>
       <div class="deux">
-        <button :disabled="!!etat" @click="appareil = true">{{ prises.length ? 'Photographier la suite' : 'Photographier un ticket' }}</button>
-        <label v-if="!prises.length" class="bouton" :class="{ inactif: etat }">
-          Choisir des photos
+        <label class="bouton tuile" :class="{ inactif: etat }">
+          <Icone nom="pdf" />Choisir des tickets PDF
+          <input type="file" accept="application/pdf,.pdf" multiple class="cache" :disabled="!!etat" @change="choisir($event, false)" />
+        </label>
+        <label v-if="!prises.length" class="bouton tuile" :class="{ inactif: etat }">
+          <Icone nom="images" />Choisir des photos
           <input type="file" accept="image/jpeg,image/png" multiple class="cache" :disabled="!!etat" @change="choisir($event, true)" />
         </label>
-        <button v-else :disabled="!!etat" @click="prises = []">Recommencer</button>
+        <button v-else class="tuile" :disabled="!!etat" @click="prises = []">Recommencer</button>
       </div>
       <template v-if="prises.length">
         <button class="principal" :disabled="!!etat" @click="lirePrises">Lire le ticket ({{ prises.length }} photo{{ prises.length > 1 ? 's' : '' }})</button>
