@@ -1,6 +1,6 @@
 import { lireCode } from './code.js'
 import Dexie from 'dexie'
-import { controler, lotDe } from './controle.js'
+import { controler, lotDe, pesee } from './controle.js'
 import { rayonDe } from './rayons.js'
 
 export const db = new Dexie('tickets')
@@ -72,7 +72,7 @@ export async function enregistrerTicket(t) {
     const ticketId = await db.tickets.add({ cle: cleTicket(t), enseigne, magasin: magasin.trim(), date, heure, caisse, total, nbArticles })
     for (const l of t.lignes) {
       const produitId = l.prix < 0 ? null : await produitDe(t, l) // une remise n'est pas un produit
-      await db.lignes.add({ ticketId, produitId, lu: l.lu ?? '', rayon: l.rayon ?? '', quantite: l.quantite, prix: l.prix })
+      await db.lignes.add({ ticketId, produitId, lu: l.lu ?? '', rayon: l.rayon ?? '', quantite: l.quantite, prix: l.prix, ...pesee(l) })
     }
     return ticketId
   })
@@ -99,13 +99,18 @@ export async function produitsConnus() {
   const parProduit = new Map(produits.map((p) => [p.id, { ...p, achats: [] }]))
   for (const l of lignes) {
     const { date, heure, magasin } = parTicket.get(l.ticketId)
-    parProduit.get(l.produitId)?.achats.push({ ticketId: l.ticketId, date, heure, magasin, lu: l.lu, rayon: l.rayon, quantite: l.quantite, prix: l.prix })
+    parProduit.get(l.produitId)?.achats.push({ ticketId: l.ticketId, date, heure, magasin, lu: l.lu, rayon: l.rayon, quantite: l.quantite, prix: l.kilo ?? l.prix, ...(l.kilo && { montant: l.prix }) })
+  }
+  // Produit pesé : on suit son prix au kilo, le montant dépend du poids. Un achat sans poids lu ne se compare pas aux autres.
+  for (const p of parProduit.values()) {
+    p.parKilo = p.achats.some((a) => a.montant)
+    if (p.parKilo) p.achats = p.achats.filter((a) => a.montant)
   }
   return [...parProduit.values()]
     .filter((p) => p.achats.length || p.releves?.length)
     .map((p) => ({ ...p, achats: p.achats.sort((a, b) => (b.date + b.heure).localeCompare(a.date + a.heure)) }))
     .map((p) => ({ ...p, ticket: p.achats[0]?.lu || p.nom, dernier: p.achats[0] ?? tousLesPrix(p)[0] }))
-    .map((p) => ({ ...p, lot: p.lot ?? lotDe(`${p.ticket} ${p.nom}`) })) // nom imprimé, gardé même si le produit est renommé
+    .map((p) => ({ ...p, lot: p.parKilo ? 1 : p.lot ?? lotDe(`${p.ticket} ${p.nom}`) })) // nom imprimé, gardé même si le produit est renommé
     // Les règles de rayon connaissent les abréviations des tickets ; le nom corrigé rattrape une photo mal lue.
     .map((p) => ({ ...p, ...rayonDe(`${p.ticket} ${p.nom}`, p.achats.find((a) => a.rayon)?.rayon, p.rayon) }))
     .sort((a, b) => a.nom.localeCompare(b.nom, 'fr'))
@@ -289,7 +294,7 @@ export async function restaurer(json) {
       && d.produits.every((p) => typeof p?.nom === 'string' && (p.codes === undefined || Array.isArray(p.codes)) && (p.lot === undefined || (Number.isInteger(p.lot) && p.lot > 0)) && (p.releves === undefined || (Array.isArray(p.releves)
         && p.releves.every((r) => typeof r?.date === 'string' && typeof r.magasin === 'string' && Number.isInteger(r.prix)))))
       && d.lignes.every((l) => tickets.has(l?.ticketId) && (l.produitId === null || produits.has(l.produitId))
-        && Number.isInteger(l.prix) && Number.isInteger(l.quantite))
+        && Number.isInteger(l.prix) && Number.isInteger(l.quantite) && (l.kilo === undefined || (Number.isInteger(l.kilo) && l.poids > 0)))
   }
   if (!valide) throw new Error("Ce fichier n'est pas une sauvegarde valide.")
   await db.transaction('rw', db.tables, async () => {

@@ -32,3 +32,7 @@ export function lotDe(nom) {
   return Math.max(1, +(n?.[1] ?? 1))
 }
 export const unitaire = (prix, lot) => Math.round(prix / lot)
+
+// Poids (en grammes) et prix au kilo d'un article pesé, s'ils redonnent bien son montant. Sinon l'un d'eux est mal lu.
+export const pesee = ({ poids, kilo, prix }) => (poids > 0 && kilo > 0 && Math.abs((poids * kilo) / 1000 - prix) <= 1 ? { poids, kilo } : {})
+export const prixDe = (produit, prix) => `${euros(prix)} €${produit.parKilo ? '/kg' : ''}`

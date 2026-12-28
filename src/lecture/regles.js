@@ -28,9 +28,12 @@ const MODELES = [
     enseigne: 'Marché Frais',
     nom: /MARCH[EÉ]\s+FRAIS/i,
     article: new RegExp(`^\\S{1,2}\\s+([\\dIl]+)\\s*[xX]\\s+(.*?\\S)\\s+${PRIX}\\s*\\S{0,2}\\s+${PRIX}${FIN}`),
-    nombre: /LIGNES?\s+(\d+)\s+ARTICLES?/i,
-    fin: /^\d+\s+LIGNES?\b|^(\S{1,2}\s+)?TVA\b/i,
-    net: new RegExp(`^NET\\s+TTC\\s+${PRIX}`, 'i'),
+    // Produit pesé : le nom, puis « NET 0,500 kg x 2,00 €/kg 1,00 € » et la tare « PT 0,004 kg ».
+    pesee: new RegExp(`^\\S{2,4}\\s+(\\d+)[.,]\\s?(\\d{3})\\s*k\\S?\\s*[xX×%]\\s*${PRIX}\\s*\\S{0,5}\\s+${PRIX}${FIN}`),
+    tare: /^\S{0,3}\s*\d+[.,]\s?\d{3}\s*k\S?$/i,
+    nombre: /\d\s+LIG\S*\s+(\d+)\s+ARTICLES?/i, // propre à cette caisse : reconnaît aussi le modèle si le nom est illisible
+    fin: /^\S{0,2}\s*\d+\s+LIG|^(\S{1,2}\s+)?\S?T?VA\s+\S*aux\b|Montant\s+[ée]lig|^\S*OTAL\s+HT\b|^NET\s+T\S?C\b/i,
+    net: new RegExp(`^NET\\s+T\\S?C\\s+${PRIX}`, 'i'),
     carte: new RegExp(`^CB\\b.*?\\s${PRIX}${FIN}`),
     caisse: /Ticket\s+vente\s+(\d+)/i,
   },
@@ -73,7 +76,7 @@ function lireEntete(lignes, toutes) {
   ville = (ville ?? '').toLowerCase().replace(/(^|[\s'’-])(\p{L})/gu, (_, a, b) => a + b.toUpperCase())
   return {
     debut: i + 1,
-    modele,
+    modele: modele ?? MODELES.find((m) => m.article && toutes.some((l) => m.nombre.test(l))), // sans nommer l'enseigne
     enseigne,
     magasin: modele ? [enseigne, ville, /^Caisse\s+Drive\b/im.test(tete.join('\n')) && 'Drive'].filter(Boolean).join(' ') : '',
     date: lireDate(tete.join('\n')),
@@ -116,10 +119,15 @@ export function lireTicket(pages) {
       }
       let ligne
       const complete = modele.article && l.match(modele.article)
+      const pesee = modele.pesee && l.match(modele.pesee)
+      if (modele.tare?.test(l)) continue
       const q = l.match(QUANTITE)
       const precedente = lignes.at(-1)
       if (complete) ligne = compter(nettoyer(complete[2]), +complete[1].replace(/[Il]/g, '1'), cents(complete[3]), cents(complete[4]))
-      else if (q && attente) {
+      else if (pesee && attente) {
+        const texte = nettoyer(attente.replace(/^\S\s+(x(?=[A-Z]))?/, '')) // « D *OIGNON », l'étoile parfois lue x
+        ligne = { texte, quantite: 1, prix: cents(pesee[4]), poids: +(pesee[1] + pesee[2]), kilo: cents(pesee[3]) }
+      } else if (q && attente) {
         ligne = compter(attente, +q[1], cents(q[2]), cents(q[3]))
       } else if (q && premiere && precedente && precedente.quantite * precedente.prix === cents(q[3])) {
         premiere = false // seule la ligne de quantité est répétée

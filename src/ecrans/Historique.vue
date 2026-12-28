@@ -1,6 +1,6 @@
 <script setup>
 import { computed, nextTick, onMounted, ref } from 'vue'
-import { centimes, euros, jour, lotDe, unitaire } from '../controle.js'
+import { centimes, euros, jour, lotDe, prixDe, unitaire } from '../controle.js'
 import { classer, codesDe, detacherCode, ecartPrix, fixerLot, fusionner, meilleurPrix, mouvements, nomBrut, normaliser, noterNouveau, noterReleve, produitsConnus, relierCode, renommer, tousLesPrix } from '../db.js'
 import { RAYONS, parRayon } from '../rayons.js'
 import { fiche, nomLisible, suggerer } from '../suggestions.js'
@@ -29,7 +29,7 @@ const uniteScannee = computed(() => lot.value > 1 && /\d\s*(ml|cl|l)\b/i.test(co
 // [prix en grand, l'autre en petit]
 const lesPrix = (prix) => {
   const unite = `${euros(unitaire(prix, lot.value))} € l'unité`
-  if (lot.value < 2) return [`${euros(prix)} €`]
+  if (lot.value < 2) return [prixDe(scanne.value, prix)]
   return uniteScannee.value ? [unite, `${euros(prix)} € le lot de ${lot.value}`] : [`${euros(prix)} €`, `lot de ${lot.value}, ${unite}`]
 }
 const choixSeul = ref(null) // le prix vu vaut pour une unité (true) ou pour le lot (false), si on l'a dit
@@ -238,12 +238,12 @@ async function reunir(p) {
           <p>{{ proposes.length ? "C'est lequel sur tes tickets ?" : 'Choisis le produit de tes tickets.' }} Une seule fois, l'appli s'en souviendra. <small>{{ code }}</small></p>
           <ul v-if="proposes.length" class="proposes">
             <li v-for="p in proposes" :key="p.id">
-              <button type="button" @click="relier(p)"><span class="nom">{{ p.nom }}</span><b class="nombre">{{ euros(p.dernier.prix) }} €</b></button>
+              <button type="button" @click="relier(p)"><span class="nom">{{ p.nom }}</span><b class="nombre">{{ prixDe(p, p.dernier.prix) }}</b></button>
             </li>
           </ul>
           <form class="releve" @submit.prevent="relier(aRelier)">
             <label>{{ proposes.length ? 'Un autre produit' : 'Produit' }} <input v-model="nomCherche" list="produits-connus" placeholder="Tape une partie du nom" autocomplete="off" /></label>
-            <datalist id="produits-connus"><option v-for="x in produits" :key="x.id" :value="x.nom">{{ euros(x.dernier.prix) }} €</option></datalist>
+            <datalist id="produits-connus"><option v-for="x in produits" :key="x.id" :value="x.nom">{{ prixDe(x, x.dernier.prix) }}</option></datalist>
             <button :class="{ principal: !proposes.length }" :disabled="!aRelier">C'est ce produit</button>
           </form>
           <button type="button" :class="{ principal: !produits.length }" @click="commencer">Jamais acheté : noter son prix en rayon</button>
@@ -257,7 +257,7 @@ async function reunir(p) {
           <div v-if="prixLus.length > 1" class="puces" role="group" aria-label="Prix lus sur la photo">
             <button v-for="c in prixLus" :key="c" type="button" :aria-pressed="vu === c" @click="saisie = euros(c)">{{ euros(c) }} €</button>
           </div>
-          <label>Prix vu en rayon (€) <input v-model="saisie" inputmode="decimal" autocomplete="off" @input="note = ''" /></label>
+          <label>Prix vu en rayon ({{ scanne?.parKilo ? '€/kg' : '€' }}) <input v-model="saisie" inputmode="decimal" autocomplete="off" @input="note = ''" /></label>
           <div v-if="lot > 1" class="puces" role="group" aria-label="Ce prix est pour">
             <button type="button" :aria-pressed="seul" @click="choixSeul = true">Pour 1 unité</button>
             <button type="button" :aria-pressed="!seul" @click="choixSeul = false">Pour le lot de {{ lot }}</button>
@@ -286,12 +286,12 @@ async function reunir(p) {
         <li v-for="m in visibles" :key="m.produit.id">
           <button class="ligne" aria-haspopup="dialog" @click="ouvert = m.produit.id; cible = ''">
             <span class="nom">{{ m.produit.nom }}
-              <small v-if="vue === 'ecarts'">Le moins cher : {{ m.magasins[0].magasin }}, {{ euros(m.magasins[0].prix) }} €</small>
+              <small v-if="vue === 'ecarts'">Le moins cher : {{ m.magasins[0].magasin }}, {{ prixDe(m.produit, m.magasins[0].prix) }}</small>
               <small v-else>{{ m.dernier.magasin }}, {{ jour(m.precedent.date) }} → {{ jour(m.dernier.date) }}</small>
             </span>
             <span v-if="vue === 'ecarts'" class="nombre"><span class="badge">{{ euros(m.ecart) }} € d'écart</span></span>
             <span v-else class="nombre">
-              <span>{{ euros(m.precedent.prix) }} → <b>{{ euros(m.dernier.prix) }} €</b></span>
+              <span>{{ euros(m.precedent.prix) }} → <b>{{ prixDe(m.produit, m.dernier.prix) }}</b></span>
               <span class="badge" :class="{ hausse: m.ecart > 0 }">{{ pourcent(m) }}</span>
             </span>
           </button>
@@ -313,7 +313,7 @@ async function reunir(p) {
         <li v-for="x in l" :key="x.id">
           <button class="ligne" aria-haspopup="dialog" @click="ouvert = x.id; cible = ''">
             <span class="nom">{{ x.nom }}<small>{{ x.dernier.magasin }}, {{ jour(x.dernier.date) }}{{ x.dernier.vu ? ', vu en rayon' : '' }}</small></span>
-            <span class="nombre"><b>{{ euros(x.dernier.prix) }} €</b>
+            <span class="nombre"><b>{{ prixDe(x, x.dernier.prix) }}</b>
               <span v-if="evolution(x)" class="badge" :class="{ hausse: evolution(x).hausse }">{{ evolution(x).texte }}</span>
             </span>
           </button>

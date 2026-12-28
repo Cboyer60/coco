@@ -1,4 +1,4 @@
-import { controler } from '../controle.js'
+import { controler, pesee } from '../controle.js'
 
 const MAX = 16 // combinaisons essayées : au-delà, l'une d'elles peut tomber juste par hasard
 
@@ -47,16 +47,17 @@ function rassembler(lectures) {
       // Sur « 2 X 1.50 = 3.00 », le prix est lu deux fois : deux voix.
       const valeurs = voter(lues.flatMap((x) => [x.prix, ...(x.quantite > 1 ? [x.unitaire ?? x.prix] : [])].map((p) => `${x.quantite}|${p}`)))
         .map(([v, voix]) => ({ quantite: +v.split('|')[0], prix: +v.split('|')[1], voix }))
-      return { ligne: { ...l, unitaire: undefined, texte: plusSur(lues.map((x) => x.texte)) }, valeurs }
+      return { ligne: { ...l, unitaire: undefined, poids: undefined, kilo: undefined, texte: plusSur(lues.map((x) => x.texte)) }, valeurs, lues }
     })
     return { base: { ...entete, total, nbArticles, exact: false }, lignes, totalSur: voix !== suivante }
   })
 }
 const composer = ({ base, lignes }, choix) => ({
   ...base,
-  lignes: lignes.map(({ ligne, valeurs }, i) => {
+  lignes: lignes.map(({ ligne, valeurs, lues }, i) => {
     const { quantite, prix } = valeurs[choix[i]]
-    return { ...ligne, quantite, prix, ...(valeurs.length > 1 && { doute: true }) } // l'écran la montre à vérifier
+    const pesees = lues.map((x) => pesee({ ...x, prix }))
+    return { ...ligne, quantite, prix, ...pesees.find((x) => x.kilo), ...(valeurs.length > 1 && { doute: true }) } // l'écran la montre à vérifier
   }),
 })
 

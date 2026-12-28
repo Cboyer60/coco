@@ -122,6 +122,7 @@ async function supprimer(t) {
         <ul class="doublons">
           <li v-for="l in ouvert.lignes" :key="l.id">
             <span>{{ l.nom }}
+              <small v-if="l.kilo">{{ (l.poids / 1000).toLocaleString('fr-FR', { minimumFractionDigits: 3 }) }} kg à {{ euros(l.kilo) }} €/kg</small>
               <small v-if="l.quantite > 1">{{ l.quantite }} × {{ euros(l.prix) }} €</small>
               <small v-if="l.lu && normaliser(l.lu) !== normaliser(l.nom)">Sur le ticket : {{ l.lu }}</small>
             </span>

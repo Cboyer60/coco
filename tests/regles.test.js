@@ -184,3 +184,31 @@ CB SSC 7,60 €`])
   expect(t.lignes.map((l) => [l.texte, l.quantite, l.prix])).toEqual([['250G PAIN TEST', 1, 80], ['TOMATE GROS.', 4, 120], ['YAOURT X4 340G', 1, 200]])
   expect(controler(t).ok).toBe(true)
 })
+
+it('lit un produit pesé : son nom, son poids et son prix au kilo', () => {
+  const t = lireTicket([`MARCHE FRAIS
+95000 Ville
+02/01/2026 10:11:12 N° Ticket vente 1234
+B0000 Caisse 001
+T Qt Description PU TTC
+D 2x *PAIN TEST 0,80 € 1,60 €
+D xNAVET VRAC.
+NET 0,500 kg x 2,10 €/ka 1,05 €
+PT 0,004 kg
+2 LIGNES 3 ARTICLES
+NET TIC 2,65 €
+CB SSC 2,65 €`])
+  expect(t.lignes[1]).toMatchObject({ texte: 'NAVET VRAC.', quantite: 1, prix: 105, poids: 500, kilo: 210 })
+  expect([t.lignes.length, t.total, controler(t).ok]).toEqual([2, 265, true])
+})
+
+it("garde le bon modèle quand le nom du magasin est illisible, sans l'inventer", () => {
+  const t = lireTicket([`T Qt Description PU TTC
+D 2x *PAIN TEST 0,80 € 1,60 €
+2 LIGHES 2 ARTICLES
+VA Taux Mt.HT Mt.TVA Mt.TTC
+0 5,5% 1,50 € 0,10 € 1,60 €
+NET TTC 1,60 €`])
+  expect(t).toMatchObject({ enseigne: '', magasin: '', total: 160, nbArticles: 2 })
+  expect(t.lignes).toEqual([expect.objectContaining({ texte: 'PAIN TEST', quantite: 2, prix: 80 })])
+})

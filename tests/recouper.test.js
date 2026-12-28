@@ -57,3 +57,8 @@ it("à défaut, préfère la lecture qui a le nombre d'articles annoncé", () =>
   const court = { ...t(900, 500), nbArticles: 2 }
   expect(plusProbable([court, court, t(900, 380, 500)]).lignes).toHaveLength(2)
 })
+
+it('garde le poids et le prix au kilo de la lecture où ils sont justes', () => {
+  const lire = (kilo, autre) => ({ ...t(300, 100, autre), lignes: [{ texte: 'NAVET', quantite: 1, prix: 100, poids: 500, kilo }, { texte: 'PAIN', quantite: 1, prix: autre }] })
+  expect(recouper([lire(290, 200), lire(200, 260)]).lignes[0]).toMatchObject({ poids: 500, kilo: 200 })
+})

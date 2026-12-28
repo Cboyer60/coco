@@ -260,3 +260,17 @@ it("compare une bouteille seule au pack, et suit le nombre d'unités corrigé", 
   await fixerLot(id, 8)
   expect(await vu()).toBe(480)
 })
+
+it('suit le prix au kilo d\'un produit pesé, pas son montant', async () => {
+  const peser = (date, poids, kilo, prix) => { const t = ticket(date, 'A', ['NAVET', prix]); Object.assign(t.lignes[0], { poids, kilo }); return importer(t) }
+  await peser('2026-01-01', 500, 200, 100)
+  const id = await peser('2026-01-02', 1500, 200, 300)
+  await peser('2026-01-03', 500, 800, 110) // poids ou kilo mal lu : ignoré
+  const [p] = await produitsConnus()
+  expect([p.parKilo, p.achats.map((a) => a.prix), p.dernier.montant, p.lot]).toEqual([true, [200, 200], 300, 1])
+  expect(mouvements([p]).hausses).toEqual([])
+  expect(await lignesDe(id)).toMatchObject([{ prix: 300, poids: 1500, kilo: 200 }])
+  await restaurer(JSON.stringify(await exporter()))
+  await peser('2026-01-04', 1000, 220, 220)
+  expect(mouvements(await produitsConnus()).hausses[0].ecart).toBe(20)
+})

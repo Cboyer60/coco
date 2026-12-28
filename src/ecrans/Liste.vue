@@ -18,7 +18,8 @@ onMounted(async () => {
 })
 
 const parId = computed(() => new Map(produits.value.map((p) => [p.id, p])))
-const prix = (x) => parId.value.get(x.produitId)?.dernier.prix
+const prix = (x) => paye(parId.value.get(x.produitId))
+const paye = (p) => p?.dernier.montant ?? p?.dernier.prix // un produit pesé : ce qu'il a coûté, pas son prix au kilo
 const nom = (x) => parId.value.get(x.produitId)?.nom ?? x.texte
 const somme = (l) => l.reduce((s, x) => s + (prix(x) ?? 0) * x.quantite, 0)
 const sansPrix = computed(() => liste.value.filter((x) => prix(x) === undefined).length)
@@ -111,7 +112,7 @@ onBeforeUnmount(() => {
       </form>
       <ul v-if="suggestions.length" class="propositions" aria-label="Tes produits">
         <li v-for="p in suggestions" :key="p.id">
-          <button @click="choisir(p.nom)"><span class="nom">{{ p.nom }}<small v-if="dedans.has(p.id)"> déjà dans la liste, ×{{ dedans.get(p.id) }}</small></span><span class="nombre">{{ euros(p.dernier.prix) }} €</span></button>
+          <button @click="choisir(p.nom)"><span class="nom">{{ p.nom }}<small v-if="dedans.has(p.id)"> déjà dans la liste, ×{{ dedans.get(p.id) }}</small></span><span class="nombre">{{ euros(paye(p)) }} €</span></button>
         </li>
       </ul>
       <p v-if="!liste.length" class="discret">
@@ -163,7 +164,7 @@ onBeforeUnmount(() => {
       <h2>Achetés souvent</h2>
       <div class="habituels">
         <button v-for="p in habituels" :key="p.id" :aria-label="`Ajouter ${p.nom}`" @click="ajouter(p.nom)">
-          <span class="nom">{{ p.nom }}</span><small>{{ euros(p.dernier.prix) }} €</small>
+          <span class="nom">{{ p.nom }}</span><small>{{ euros(paye(p)) }} €</small>
         </button>
       </div>
       <button v-if="parHabitude.length > montres" class="suite" @click="montres += PAGE">Voir plus</button>
