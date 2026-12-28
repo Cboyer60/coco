@@ -1,14 +1,16 @@
 <script setup>
 import { computed, nextTick, onMounted, ref } from 'vue'
-import { centimes, euros, jour, lotDe, prixDe, unitaire } from '../controle.js'
+import { euros, jour, lotDe, prixDe, unitaire } from '../controle.js'
 import { classer, codesDe, detacherCode, ecartPrix, fixerLot, fusionner, meilleurPrix, mouvements, nomBrut, normaliser, noterNouveau, noterReleve, produitsConnus, relierCode, renommer, tousLesPrix } from '../db.js'
 import { ALIMENTAIRES, RAYONS, parRayon } from '../rayons.js'
 import { fiche, nomLisible, suggerer } from '../suggestions.js'
 import Appareil from './Appareil.vue'
 import Fermer from './Fermer.vue'
+import Montant from './Montant.vue'
 import Icone from './Icone.vue'
 import Nutrition from './Nutrition.vue'
 import PrixProduit from './PrixProduit.vue'
+import Quantite from './Quantite.vue'
 import Scanner from './Scanner.vue'
 import TrouverFiche from './TrouverFiche.vue'
 
@@ -21,8 +23,7 @@ const p = computed(() => produits.value.find((x) => x.id === ouvert.value))
 const cible = ref('')
 const scan = ref(false)
 const code = ref('') // dernier code scanné
-const saisie = ref('') // prix vu en rayon, tel que tapé
-const vu = computed(() => centimes(saisie.value))
+const vu = ref(null) // prix vu en rayon, en centimes
 const magasin = ref('')
 const nouveau = ref(null) // { nom, lot } d'un produit jamais acheté, dont on note le prix ; lot : seulement s'il est corrigé à la main
 const lot = computed(() => scanne.value?.lot ?? nouveau.value?.lot ?? lotDe(nouveau.value?.nom ?? ''))
@@ -108,7 +109,7 @@ async function noter() {
   magasin.value = lieu // reste proposé pour le produit suivant
   note.value = `Enregistré : ${euros(vu.value)} €${lot.value < 2 ? '' : seul.value ? " l'unité" : ` le lot de ${lot.value}`} à ${lieu}. ${phrase}`
   choixSeul.value = null
-  saisie.value = ''
+  vu.value = null
   prixLus.value = []
   lecture.value = ''
   await charger()
@@ -117,7 +118,7 @@ const appareil = ref(false)
 async function photographierPrix(fichier) {
   appareil.value = false
   const pour = code.value
-  saisie.value = '' // sinon l'ancien prix passerait pour celui de la photo
+  vu.value = null // sinon l'ancien prix passerait pour celui de la photo
   prixLus.value = []
   note.value = ''
   lecture.value = 'Lecture du prix…'
@@ -130,15 +131,13 @@ async function photographierPrix(fichier) {
   }
   if (code.value !== pour) return // un autre produit a été scanné entre-temps
   prixLus.value = lus.slice(0, 4)
-  if (lus.length) saisie.value = euros(lus[0])
+  if (lus.length) vu.value = lus[0]
   lecture.value = lus.length ? 'Prix lu sur la photo : vérifie-le.' : 'Prix illisible. Reprends la photo de plus près, ou tape le prix.'
 }
 function commencer() {
   nouveau.value = { nom: connu.value ? nomLisible(connu.value) : '' }
 }
-async function changerLot(produit, e) {
-  const n = Math.round(Number(e.target.value))
-  if (n < 1 || n > 99) return (e.target.value = produit.lot ?? lot.value)
+async function changerLot(produit, n) {
   if (!produit.id) return (produit.lot = n)
   await fixerLot(produit.id, n)
   await charger()
@@ -155,7 +154,7 @@ async function codeLu(c) {
   scan.value = false
   code.value = c
   cible.value = ''
-  saisie.value = ''
+  vu.value = null
   prixLus.value = []
   lecture.value = ''
   nomCherche.value = ''
@@ -262,14 +261,14 @@ async function reunir(p) {
           <Appareil v-if="appareil" forme="etiquette" @photo="photographierPrix" @fermer="appareil = false" />
           <p role="status" class="etat">{{ lecture }}</p>
           <div v-if="prixLus.length > 1" class="puces" role="group" aria-label="Prix lus sur la photo">
-            <button v-for="c in prixLus" :key="c" type="button" :aria-pressed="vu === c" @click="saisie = euros(c)">{{ euros(c) }} €</button>
+            <button v-for="c in prixLus" :key="c" type="button" :aria-pressed="vu === c" @click="vu = c">{{ euros(c) }} €</button>
           </div>
-          <label>Prix vu en rayon ({{ scanne?.parKilo ? '€/kg' : '€' }}) <input v-model="saisie" inputmode="decimal" autocomplete="off" @input="note = ''" /></label>
+          <label>Prix vu en rayon ({{ scanne?.parKilo ? '€/kg' : '€' }}) <Montant v-model="vu" class="grand" @input="note = ''" /></label>
           <div v-if="lot > 1" class="puces" role="group" aria-label="Ce prix est pour">
             <button type="button" :aria-pressed="seul" @click="choixSeul = true">Pour 1 unité</button>
             <button type="button" :aria-pressed="!seul" @click="choixSeul = false">Pour le lot de {{ lot }}</button>
           </div>
-          <label>Unités dans le lot <input type="number" inputmode="numeric" min="1" max="99" :value="lot" @change="changerLot(scanne || nouveau, $event)" /></label>
+          <div class="champ"><span aria-hidden="true">Unités dans le lot</span> <Quantite :model-value="lot" de="Unités dans le lot" @update:model-value="changerLot(scanne || nouveau, $event)" /></div>
           <label>Magasin <input v-model="magasin" list="magasins" placeholder="Ex. : Lidl Persan" autocomplete="off" /></label>
           <datalist id="magasins"><option v-for="m in connus" :key="m" :value="m"></option></datalist>
           <div v-if="connus.length" class="puces" role="group" aria-label="Magasins récents">
@@ -353,7 +352,7 @@ async function reunir(p) {
               </select>
               <small v-if="p.devine">{{ p.rayon === 'À classer' ? "Rayon inconnu : choisis-le, l'appli s'en souvient." : "Deviné d'après le nom. Corrige-le si besoin." }}</small>
             </label>
-            <label>Unités dans le lot <input type="number" inputmode="numeric" min="1" max="99" :value="p.lot" @change="changerLot(p, $event)" /></label>
+            <div class="champ"><span aria-hidden="true">Unités dans le lot</span> <Quantite :model-value="p.lot" de="Unités dans le lot" @update:model-value="changerLot(p, $event)" /></div>
             <label>Nom affiché <input :value="p.nom" @change="changerNom(p, $event)" /></label>
             <label>C'est le même produit que
               <select v-model="cible">

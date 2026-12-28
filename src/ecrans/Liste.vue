@@ -1,11 +1,12 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { euros, prixDe } from '../controle.js'
-import { achetesA, achetesSouvent, db, normaliser, parMagasin, prixChez, produitsConnus } from '../db.js'
+import { achetesA, achetesSouvent, db, normaliser, ouAcheter, parMagasin, prixChez, produitsConnus } from '../db.js'
 import { chargerMagasins, couleurDe, demanderMagasin, magasins as connus } from '../magasins.js'
 import { RAYONS, parRayon, rayonDe } from '../rayons.js'
 import Fermer from './Fermer.vue'
 import Point from './Point.vue'
+import Quantite from './Quantite.vue'
 import ReglageMagasins from './ReglageMagasins.vue'
 
 const emit = defineEmits(['ticket'])
@@ -93,10 +94,21 @@ async function ajouter(brut) {
   const texte = brut.trim()
   if (!texte) return
   const p = produits.value.find((x) => x.nom === texte) ?? produits.value.find((x) => normaliser(x.nom) === normaliser(texte))
-  const deja = visibles.value.find((x) => !x.coche && (p ? x.produitId === p.id : normaliser(nom(x)) === normaliser(texte)))
-  if (deja) await db.liste.update(deja.id, { quantite: deja.quantite + 1 })
-  else await db.liste.add({ produitId: p?.id ?? null, texte, quantite: 1, coche: false, magasin: magasin.value })
+  const ici = magasin.value
+  const cible = p ? ouAcheter(p, ici, caches.value) : ici
+  const deja = liste.value.find((x) => !x.coche && concerne(x, cible) && (p ? x.produitId === p.id : normaliser(nom(x)) === normaliser(texte)))
+  const id = deja?.id ?? await db.liste.add({ produitId: p?.id ?? null, texte, quantite: 1, coche: false, magasin: cible })
+  if (deja) await db.liste.update(id, { quantite: deja.quantite + 1 })
   await charger()
+  if (cible === ici || !ici) return
+  // Rangé dans une autre liste que celle affichée : le dire, et laisser le choix.
+  annoncer(`${p.nom} : ajouté à ${cible}, ${euros(infos(p, cible).paye)} € au lieu de ${euros(infos(p, ici).paye)} €.`, 'Laisser ici', async () => {
+    if (deja) await db.liste.update(id, { quantite: deja.quantite })
+    else await db.liste.delete(id)
+    const la = liste.value.find((x) => !x.coche && x.id !== id && concerne(x, ici) && x.produitId === p.id)
+    if (la) await db.liste.update(la.id, { quantite: la.quantite + 1 })
+    else await db.liste.add({ produitId: p.id, texte, quantite: 1, coche: false, magasin: ici })
+  })
 }
 async function choisir(texte) {
   saisie.value = ''
@@ -106,6 +118,25 @@ async function choisir(texte) {
 async function changer(x, modif) {
   await db.liste.update(x.id, modif)
   await charger()
+}
+// Message au-dessus des onglets, avec de quoi revenir en arrière.
+const avis = ref(null)
+let minuteur
+function annoncer(texte, bouton, action) {
+  clearTimeout(minuteur)
+  avis.value = { texte, bouton, action }
+  minuteur = setTimeout(() => (avis.value = null), 8000)
+}
+async function revenir() {
+  const { action } = avis.value
+  avis.value = null
+  await action()
+  await charger()
+}
+async function enlever(x) {
+  const { rayon, ...article } = x // rayon : ajouté pour l'affichage
+  await retirer([x.id])
+  annoncer(`${nom(x)} : retiré.`, 'Annuler', () => db.liste.put(article))
 }
 async function retirer(ids) {
   await db.liste.bulkDelete(ids)
@@ -130,13 +161,18 @@ async function partager() {
 }
 
 // En magasin : l'écran reste allumé et seule la liste reste à l'écran.
-const courses = ref(false)
+// Android ferme souvent l'appli dans la poche : on reprend les courses là où elles en étaient, pas celles d'un autre jour.
+const DUREE = 4 * 36e5
+const courses = ref(Date.now() - localStorage.getItem('courses') < DUREE)
 let veille = null
 async function garderAllume() {
   if (courses.value && document.visibilityState === 'visible') veille = await navigator.wakeLock?.request('screen').catch(() => null) // refusé si la batterie est faible
 }
 async function basculer() {
   courses.value = !courses.value
+  if (courses.value) localStorage.setItem('courses', Date.now())
+  else localStorage.removeItem('courses')
+  avis.value = null
   scrollTo(0, 0)
   if (courses.value) await garderAllume()
   else await veille?.release()
@@ -147,9 +183,12 @@ async function terminer() {
   if (courses.value) await basculer()
   scrollTo(0, 0)
 }
-onMounted(() => document.addEventListener('visibilitychange', garderAllume)) // le verrou se perd quand on quitte l'appli
+onMounted(() => {
+  document.addEventListener('visibilitychange', garderAllume)
+  garderAllume()
+}) // le verrou se perd quand on quitte l'appli
 onBeforeUnmount(() => {
-  courses.value = false
+  clearTimeout(minuteur)
   document.removeEventListener('visibilitychange', garderAllume)
   veille?.release()
 })
@@ -165,12 +204,12 @@ onBeforeUnmount(() => {
         <button @click="finies = false">Plus tard</button>
       </div>
     </div>
-    <template v-if="!courses">
-      <div class="puces" role="group" aria-label="Liste par magasin">
+      <div v-if="!courses || magasins.some((m) => m.n)" class="puces" role="group" aria-label="Liste par magasin">
         <button :aria-pressed="!magasin" @click="voir('')">Tout <small>{{ liste.filter((x) => !x.coche).length }}</small></button>
-        <button v-for="m in magasins" :key="m.nom" :aria-pressed="magasin === m.nom" :style="magasin === m.nom && { background: couleurDe(m.nom), borderColor: couleurDe(m.nom) }" @click="voir(m.nom)"><Point v-if="magasin !== m.nom" :magasin="m.nom" />{{ m.nom }} <small v-if="m.n">{{ m.n }}</small></button>
-        <button aria-haspopup="dialog" @click="reglages = true">Magasins…</button>
+        <button v-for="m in magasins.filter((m) => !courses || m.n || m.nom === magasin)" :key="m.nom" :aria-pressed="magasin === m.nom" :style="magasin === m.nom && { background: couleurDe(m.nom), borderColor: couleurDe(m.nom) }" @click="voir(m.nom)"><Point v-if="magasin !== m.nom" :magasin="m.nom" />{{ m.nom }} <small v-if="m.n">{{ m.n }}</small></button>
+        <button v-if="!courses" aria-haspopup="dialog" @click="reglages = true">Magasins…</button>
       </div>
+    <template v-if="!courses">
       <dialog v-if="reglages" class="fenetre" aria-labelledby="titre-magasins" @vue:mounted="({ el }) => el.showModal()" @close="reglages = false" @click.self="$event.target.close()">
         <div>
           <header class="titre"><h2 id="titre-magasins">Tes magasins</h2><Fermer @click="$event.target.closest('dialog').close()" /></header>
@@ -190,13 +229,18 @@ onBeforeUnmount(() => {
         {{ produits.length ? `${magasin ? `Rien à prendre chez ${magasin}.` : 'Ta liste est vide.'} Touche un produit habituel ou tape un article.` : "Ta liste est vide. Tape un article, ou ajoute d'abord un ticket pour retrouver tes produits." }}
       </p>
     </template>
+    <div v-if="courses && !visibles.length" class="carte">
+      <p>Plus rien à prendre ici.</p>
+      <button class="principal" @click="basculer">Modifier la liste</button>
+    </div>
     <template v-if="visibles.length">
       <div class="carte bilan">
-        <p><span><b>{{ pris.length }} sur {{ visibles.length }}</b> dans le panier</span> <span class="nombre">{{ euros(somme(pris)) }} € sur <b>{{ euros(somme(visibles)) }} €</b></span></p>
-        <progress :value="pris.length" :max="visibles.length" aria-label="Articles pris"></progress>
+        <p v-if="courses || pris.length"><span><b>{{ pris.length }} sur {{ visibles.length }}</b> dans le panier</span> <span class="nombre">{{ euros(somme(pris)) }} € sur <b>{{ euros(somme(visibles)) }} €</b></span></p>
+        <p v-else><b>{{ visibles.length }} article{{ visibles.length > 1 ? 's' : '' }} à prendre</b> <b class="nombre">{{ euros(somme(visibles)) }} €</b></p>
+        <progress v-if="courses || pris.length" :value="pris.length" :max="visibles.length" aria-label="Articles pris"></progress>
         <small>{{ magasin ? 'Au prix de ce magasin, sinon au dernier prix connu' : 'Au dernier prix connu' }}{{ sansPrix ? `, ${sansPrix} article${sansPrix > 1 ? 's' : ''} sans prix connu` : '' }}.</small>
         <div class="actions gauche">
-          <button :class="{ principal: !courses }" @click="basculer">{{ courses ? 'Quitter le mode magasin' : 'En magasin' }}</button>
+          <button :class="{ principal: !courses }" @click="basculer">{{ courses ? 'Modifier la liste' : pris.length ? 'Reprendre les courses' : 'En magasin' }}</button>
           <button v-if="!courses && groupes.length" @click="partager">Partager</button>
         </div>
         <p role="status" class="etat">{{ message }}</p>
@@ -205,23 +249,23 @@ onBeforeUnmount(() => {
         <h2>{{ RAYONS[r] }} {{ r === 'À classer' ? 'Autres articles' : r }}</h2>
         <ul class="courses">
           <li v-for="x in articles" :key="x.id">
-            <label>
-              <input type="checkbox" @change="changer(x, { coche: true })" />
+            <component :is="courses ? 'label' : 'div'" class="article">
+              <input v-if="courses" type="checkbox" @change="changer(x, { coche: true })" />
               <span class="nom">{{ nom(x) }}<small>{{ prix(x) === undefined ? 'prix inconnu' : `${euros(prix(x) * x.quantite)} €` }}{{ detail(x).ailleurs ? `, prix de ${detail(x).ailleurs}` : '' }}</small>
                 <small v-if="x.magasin && !magasin" class="badge" :style="{ background: couleurDe(x.magasin), color: '#fff' }">{{ x.magasin }}</small>
                 <small v-if="detail(x).mieux" class="moins">Moins cher : {{ detail(x).mieux.magasin }}, {{ prixDe(parId.get(x.produitId), detail(x).mieux.prix) }}</small>
               </span>
-            </label>
+            </component>
             <button class="quantite" :aria-expanded="reglage === x.id" :aria-label="`Quantité ${x.quantite} et magasin, ${nom(x)}`" @click="reglage = reglage === x.id ? null : x.id">×{{ x.quantite }}</button>
+            <button v-if="!courses" class="enlever" :aria-label="`Retirer ${nom(x)}`" @click="enlever(x)">×</button>
             <div v-if="reglage === x.id" class="reglage">
               <select :value="x.magasin ?? ''" :aria-label="`Magasin, ${nom(x)}`" @change="placer(x, $event)">
                 <option value="">N'importe quel magasin</option>
                 <option v-for="m in magasins" :key="m.nom" :value="m.nom">{{ m.nom }}{{ prixDans(x, m.nom) }}</option>
                 <option value="+">Autre magasin…</option>
               </select>
-              <button :disabled="x.quantite < 2" :aria-label="`Un de moins, ${nom(x)}`" @click="changer(x, { quantite: x.quantite - 1 })">−</button>
-              <button :aria-label="`Un de plus, ${nom(x)}`" @click="changer(x, { quantite: x.quantite + 1 })">+</button>
-              <button @click="retirer([x.id])">Retirer</button>
+              <Quantite :model-value="x.quantite" :de="`Quantité, ${nom(x)}`" @update:model-value="changer(x, { quantite: $event })" />
+              <button v-if="courses" @click="enlever(x)">Retirer</button>
             </div>
           </li>
         </ul>
@@ -230,7 +274,7 @@ onBeforeUnmount(() => {
         <summary>Dans le panier ({{ pris.length }})</summary>
         <ul class="courses">
           <li v-for="x in pris" :key="x.id" class="fait">
-            <label>
+            <label class="article">
               <input type="checkbox" checked @change="changer(x, { coche: false })" />
               <span class="nom">{{ nom(x) }}{{ x.quantite > 1 ? ` ×${x.quantite}` : '' }}</span>
             </label>
@@ -249,5 +293,8 @@ onBeforeUnmount(() => {
       </div>
       <button v-if="parHabitude.length > montres" class="suite" @click="montres += PAGE">Voir plus</button>
     </template>
+    <div role="status">
+      <p v-if="avis" class="avis"><span>{{ avis.texte }}</span> <button @click="revenir">{{ avis.bouton }}</button></p>
+    </div>
   </section>
 </template>

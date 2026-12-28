@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { lireTicket } from '../src/lecture/regles.js'
-import { centimes, controler, euros } from '../src/controle.js'
+import { centimes, controler, euros, prixTape } from '../src/controle.js'
 
 const tete = `CENTRE E.LECLERC
 RUE DU TEST
@@ -320,4 +320,9 @@ it('lit un rabais Lidl au nom abîmé et sans signe comme une remise, pas un art
   expect(lignes('Rabals 20% 0,80')).toMatchObject([{ prix: -80 }])
   expect(lignes('Rabais 20% —0,80')).toMatchObject([{ prix: -80 }])
   expect(lignes('Fromage 20% 0,80 1 0,80 A T')).toMatchObject([{ texte: 'Fromage 20%', prix: 80 }])
+})
+
+it('comprend un prix tapé avec ou sans virgule', () => {
+  expect(['4,79', '4.79', '479', '4,7', '5', '5,', '12', '17090', ' 4,79 €'].map(prixTape)).toEqual([479, 479, 479, 470, 500, 500, 1200, 17090, 479])
+  expect(['', ',', '4,799', 'abc'].map(prixTape)).toEqual([null, null, null, null])
 })

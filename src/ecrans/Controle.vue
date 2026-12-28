@@ -1,8 +1,10 @@
 <script setup>
-import { computed, reactive, ref, watch } from 'vue'
-import { centimes, controler, euros, jour, plusRecente } from '../controle.js'
+import { computed, reactive, ref, shallowRef, watch } from 'vue'
+import { controler, euros, jour, plusRecente } from '../controle.js'
 import { dejaImporte, enregistrerTicket } from '../db.js'
 import { compterArticles } from '../lecture/regles.js'
+import Montant from './Montant.vue'
+import Quantite from './Quantite.vue'
 
 const props = defineProps({ ticket: { type: Object, required: true } })
 const emit = defineEmits(['fini', 'abandon', 'doublon'])
@@ -16,11 +18,20 @@ const enTrop = (l) => l.prix > 0 && c.value.ecart === 2 * l.quantite * l.prix
 function enRemise(l) {
   Object.assign(l, { texte: l.texte || 'Remise', prix: -l.quantite * l.prix, quantite: 1, doute: false })
 }
-function remise(l, evenement) {
-  const n = centimes(evenement.target.value)
-  l.prix = n === null ? null : -Math.abs(n)
-  if (l.prix) evenement.target.value = euros(-l.prix)
-  l.doute = false
+const enArticle = (l) => (l.prix = -l.prix)
+// Une seule ligne ouverte à la fois : le reste se lit comme sur le ticket.
+const edite = shallowRef(null)
+function ouvrir(l) {
+  edite.value = edite.value === l ? null : l
+}
+// Fermer avec OK, c'est confirmer un prix signalé comme mal lu.
+function valider(l) {
+  if (l.prix !== null) l.doute = false
+  edite.value = null
+}
+function ajouter() {
+  t.lignes.push({ texte: '', lu: '', quantite: 1, prix: null })
+  edite.value = t.lignes.at(-1)
 }
 const erreur = ref('')
 const occupe = ref(false)
@@ -33,11 +44,6 @@ const ecart = computed(() => {
   return e.length ? `À corriger : ${e.join(', ')}.` : ''
 })
 
-function prix(objet, champ, evenement) {
-  objet[champ] = centimes(evenement.target.value)
-  evenement.target.value = euros(objet[champ])
-  objet.doute = false
-}
 function entier(objet, champ, evenement) {
   const n = Number(evenement.target.value)
   objet[champ] = Number.isInteger(n) && n > 0 ? n : null
@@ -74,7 +80,7 @@ async function enregistrer() {
 
     <p v-if="t.nbArticles" class="discret">{{ c.articles }} / {{ t.nbArticles }} articles lus</p>
 
-    <p v-if="t.lignes.some((l) => l.doute)" class="a-verifier">Prix en orange : mal lisibles sur la photo, compare-les au ticket.<template v-if="!c.ok"> Si la photo a bougé, mieux vaut la reprendre.</template></p>
+    <p v-if="t.lignes.some((l) => l.doute)" class="a-verifier">Prix en orange : mal lisibles sur la photo. Compare-les au ticket, et touche la ligne pour corriger.<template v-if="!c.ok"> Si la photo a bougé, mieux vaut la reprendre.</template></p>
 
     <p v-if="t.dateDoute" class="a-verifier">Année mal lisible sur la photo : vérifie que c'est bien {{ t.date.slice(0, 4) || 'la bonne' }}.
       <button v-if="t.date && plusRecente(t.date)" type="button" @click="t.date = plusRecente(t.date); t.dateDoute = false">C'est {{ plusRecente(t.date).slice(0, 4) }}</button>
@@ -85,7 +91,7 @@ async function enregistrer() {
       <div class="entete">
         <label class="large">Magasin <input v-model="t.magasin" /></label>
         <label>Date <input v-model="t.date" type="date" @change="t.dateDoute = false" /></label>
-        <label>Total (€) <input :value="euros(t.total)" inputmode="decimal" @change="prix(t, 'total', $event)" /></label>
+        <label>Total (€) <Montant v-model="t.total" /></label>
         <label>Articles <input :value="t.nbArticles" inputmode="numeric" @change="entier(t, 'nbArticles', $event)" /></label>
       </div>
     </details>
@@ -93,28 +99,40 @@ async function enregistrer() {
     <ul class="lignes">
       <template v-for="(l, i) in t.lignes" :key="i">
       <li v-if="l.rayon && l.rayon !== t.lignes[i - 1]?.rayon" class="rayon">{{ l.rayon }}</li>
-      <li v-if="l.prix < 0" class="remise">
-        <span class="intitule">Remise<small v-if="l.texte !== 'Remise'">{{ l.texte }}</small></span>
-        <span aria-hidden="true">−</span>
-        <input :value="euros(-l.prix)" inputmode="decimal" class="nombre" :class="{ 'a-verifier': l.doute }" :aria-label="`Montant de la remise, ${l.texte}`" @change="remise(l, $event)" />
-        <button type="button" class="retirer" :aria-label="`Retirer la remise ${l.texte}`" @click="retirer(i)">×</button>
-      </li>
-      <li v-else>
-        <input v-model="l.texte" :aria-label="`Nom de l'article ${i + 1}`" class="nom" />
-        <input :value="l.quantite" inputmode="numeric" class="nombre quantite" :aria-label="`Quantité, ${l.texte}`" @change="entier(l, 'quantite', $event)" />
-        <span aria-hidden="true">×</span>
-        <input :value="euros(l.prix)" inputmode="decimal" class="nombre" :class="{ 'a-verifier': l.doute }" :aria-label="`Prix unitaire${l.doute ? ' à vérifier' : ''}, ${l.texte}`" @change="prix(l, 'prix', $event)" />
-        <span class="nombre montant">{{ euros(l.quantite * l.prix) }}</span>
-        <button type="button" class="retirer" :aria-label="`Retirer ${l.texte}`" @click="retirer(i)">×</button>
+      <li :class="{ remise: l.prix < 0, ouverte: edite === l }">
+        <button type="button" class="article" :aria-expanded="edite === l" @click="ouvrir(l)">
+          <span>{{ l.prix < 0 ? 'Remise' : l.texte || 'Nom à compléter' }}
+            <small v-if="l.prix < 0 && l.texte !== 'Remise'">{{ l.texte }}</small>
+            <small v-if="l.quantite > 1">{{ l.quantite }} × {{ euros(l.prix) }} €</small>
+          </span>
+          <span class="nombre" :class="{ 'a-verifier': l.doute || l.prix === null || !l.quantite }">{{ l.prix === null || !l.quantite ? 'À compléter' : `${euros(l.quantite * l.prix)} €` }}<span v-if="l.doute" class="cache">, à vérifier</span></span>
+          <svg class="crayon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z" /></svg>
+        </button>
         <button v-if="enTrop(l)" type="button" class="propose" @click="enRemise(l)">C'est une remise ?</button>
-        <button v-if="l.propose && l.texte === l.lu" type="button" class="propose" @click="l.texte = l.propose">C'est « {{ l.propose }} » ?</button>
+        <button v-if="!(l.prix < 0) && l.propose && l.texte === l.lu" type="button" class="propose" @click="l.texte = l.propose">C'est « {{ l.propose }} » ?</button>
+        <div v-if="edite === l" class="edition">
+          <label class="large">Nom <input v-model="l.texte" autocomplete="off" @keydown.enter.prevent="valider(l)" /></label>
+          <label v-if="l.prix < 0">Montant (€) <Montant :model-value="-l.prix" class="grand" @update:model-value="(n) => { if (n) l.prix = -n }" @keydown.enter.prevent="valider(l)" /></label>
+          <template v-else>
+            <div class="champ"><span aria-hidden="true">Quantité</span> <Quantite v-model="l.quantite" :de="`Quantité, ${l.texte}`" /></div>
+            <label>{{ l.quantite > 1 ? "Prix d'un seul (€)" : 'Prix (€)' }} <Montant v-model="l.prix" class="grand" @keydown.enter.prevent="valider(l)" /></label>
+            <p v-if="l.quantite > 1 && l.prix !== null" class="large calcul">{{ l.quantite }} × {{ euros(l.prix) }} € = <b>{{ euros(l.quantite * l.prix) }} €</b></p>
+          </template>
+          <div class="large fin">
+            <button type="button" @click="retirer(i)">Retirer</button>
+            <button v-if="l.prix < 0" type="button" @click="enArticle(l)">Pas une remise</button>
+            <button v-else-if="l.prix > 0" type="button" @click="enRemise(l)">C'est une remise</button>
+            <button type="button" class="principal" @click="valider(l)">OK</button>
+          </div>
+        </div>
       </li>
       </template>
     </ul>
-    <button type="button" @click="t.lignes.push({ texte: '', lu: '', quantite: 1, prix: null })">Ajouter une ligne</button>
+    <button type="button" @click="ajouter">Ajouter un article</button>
 
     <p v-if="erreur" class="verdict faux" role="alert">{{ erreur }}</p>
     <div class="actions">
+      <p v-if="!c.ok" class="reste">{{ ecart }}</p>
       <button type="button" @click="ignorer">Ignorer ce ticket</button>
       <button class="principal" :disabled="!c.ok || occupe">Enregistrer</button>
     </div>

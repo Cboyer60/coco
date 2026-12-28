@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto'
 import { plusRecente } from '../src/controle.js'
 import { beforeEach, expect, it } from 'vitest'
-import { achetesSouvent, classer, codesDe, db, dejaImporte, enregistrerTicket, exporter, fixerLot, fusionner, importerCorrespondances, lignesDe, magasinsConnus, meilleurPrix, mouvements, nommer, normaliser, noterNouveau, noterReleve, prixChez, produitsConnus, reglerMagasin, relierCode, renommer, renommerMagasin, restaurer, retirerMagasin, retirerReleve, supprimerTicket, tousLesPrix } from '../src/db.js'
+import { achetesSouvent, classer, codesDe, db, dejaImporte, enregistrerTicket, exporter, fixerLot, fusionner, importerCorrespondances, lignesDe, magasinsConnus, meilleurPrix, mouvements, nommer, normaliser, noterNouveau, noterReleve, ouAcheter, prixChez, produitsConnus, reglerMagasin, relierCode, renommer, renommerMagasin, restaurer, retirerMagasin, retirerReleve, supprimerTicket, tousLesPrix } from '../src/db.js'
 
 let n = 0
 const ticket = (date, magasin, ...lignes) => ({
@@ -412,4 +412,20 @@ it('ne cherche pas de nom de produit à une remise', async () => {
   await importer(ticket('2026-01-01', 'A', ['RADIS ROSE', 100]))
   const t = await nommer({ ...ticket('2026-01-02', 'A', ['X', 500], ['RADIS ROSF', -100]) }, { noms: [], marques: [] })
   expect(t.lignes[1]).toEqual({ texte: 'RADIS ROSF', lu: 'RADIS ROSF', prix: -100, quantite: 1 })
+})
+
+it("range un article ajouté dans le magasin le moins cher, sans deviner un prix inconnu", async () => {
+  await importer(ticket('2026-03-01', 'B', ['X', 100], ['STEAK', 500], ['STEAK', 600]))
+  await importer(ticket('2026-03-10', 'A', ['X', 120], ['STEAK', 900], ['STEAK', 800], ['Y', 50]))
+  const [steak, x, y] = await produitsConnus()
+  const le = new Date(2026, 2, 15)
+  expect(ouAcheter(x, '', [], le)).toBe('B')
+  expect(ouAcheter(x, 'A', [], le)).toBe('B') // affiché, mais moins cher ailleurs
+  expect(ouAcheter(x, 'B', [], le)).toBe('B')
+  expect(ouAcheter(x, '', ['B'], le)).toBe('A') // B est caché
+  expect(ouAcheter(x, 'C', [], le)).toBe('C') // prix inconnu chez C : on respecte le choix
+  expect(ouAcheter(y, 'B', [], le)).toBe('B')
+  expect(ouAcheter(y, '', [], le)).toBe('A')
+  expect(ouAcheter(steak, '', [], le)).toBe('A') // au poids : le dernier magasin
+  expect(ouAcheter(x, '', [], new Date(2026, 8, 1))).toBe('') // prix trop vieux
 })

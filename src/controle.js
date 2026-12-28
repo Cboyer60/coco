@@ -24,6 +24,12 @@ export function centimes(texte) {
   return /^-?\d+(\.\d{1,2})?$/.test(s) ? Math.round(Number(s) * 100) : null
 }
 
+// Prix tapé au clavier du téléphone : la virgule est facultative dès trois chiffres (« 479 » : 4,79 €).
+export function prixTape(texte) {
+  const s = String(texte).replace(/[\s\u202f€−-]/g, '').replace(/[.,]$/, '')
+  return /^\d{3,}$/.test(s) ? Number(s) : centimes(s)
+}
+
 export const jour = (d) => d.split('-').reverse().join('/')
 
 // Unités d'un pack d'après son nom : « 6X75CL », « 4 x 1,5 l », « OEUFS X12 ». 1 si rien ne l'indique.

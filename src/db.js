@@ -223,6 +223,20 @@ export function prixChez(p, magasin, caches = [], aujourdhui = new Date()) {
   }
 }
 
+// Liste où ranger un article ajouté : le magasin le moins cher ces 90 derniers jours.
+// magasin : celui affiché. On n'en change que si on y connaît le prix et qu'il est moins cher ailleurs. Vide : aucun prix récent.
+// Un article au poids ne se compare pas : là où on l'a pris en dernier.
+export function ouAcheter(p, magasin, caches = [], aujourdhui = new Date()) {
+  if (magasin) {
+    const { ailleurs, mieux } = prixChez(p, magasin, caches, aujourdhui)
+    return (!ailleurs && mieux?.magasin) || magasin
+  }
+  const debut = new Date(aujourdhui - 90 * 864e5).toLocaleDateString('sv')
+  const prix = parMagasin(p).filter((x) => x.date >= debut && !caches.includes(x.magasin))
+  if (auPoids(p)) prix.sort((a, b) => b.date.localeCompare(a.date))
+  return prix[0]?.magasin ?? ''
+}
+
 // Une hausse ou une baisse se mesure dans un même magasin. Entre deux magasins, c'est un écart, pas une évolution.
 export function mouvements(produits) {
   const changes = produits.map((produit) => ({ produit, ...ecartPrix(produit) })).filter((m) => m.ecart)
