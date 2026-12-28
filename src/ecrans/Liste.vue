@@ -95,15 +95,29 @@ async function ajouter(brut) {
   if (!texte) return
   const p = produits.value.find((x) => x.nom === texte) ?? produits.value.find((x) => normaliser(x.nom) === normaliser(texte))
   const ici = magasin.value
-  // Un magasin est choisi : l'article y reste, et on propose le moins cher. Sinon, il va directement au moins cher.
-  const cible = ici || (p ? ouAcheter(p, caches.value) : '')
+  const la = ici && p && ouSinon(p, ici)
+  if (la && !liste.value.some((x) => !x.coche && x.produitId === p.id && concerne(x, ici))) question.value = { p, ici, la }
+  else await mettre(p, texte, ici || (p ? ouAcheter(p, caches.value) : ''))
+}
+// Produit choisi dans la liste d'un magasin, mais moins cher ailleurs ou jamais acheté ici : on demande où le mettre.
+const question = ref(null)
+function ouSinon(p, ici) {
+  const { ailleurs, mieux } = infos(p, ici)
+  if (!ailleurs) return mieux?.magasin
+  return ouAcheter(p, caches.value) || (caches.value.includes(ailleurs) ? '' : ailleurs)
+}
+async function repondre(cible) {
+  const { p } = question.value
+  question.value = null
+  await mettre(p, p.nom, cible)
+}
+async function mettre(p, texte, cible) {
   const deja = liste.value.find((x) => !x.coche && concerne(x, cible) && (p ? x.produitId === p.id : normaliser(nom(x)) === normaliser(texte)))
   const id = deja?.id ?? await db.liste.add({ produitId: p?.id ?? null, texte, quantite: 1, coche: false, magasin: cible })
   if (deja) await db.liste.update(id, { quantite: deja.quantite + 1 })
   await charger()
-  const x = liste.value.find((y) => y.id === id)
-  const mieux = ici && mieuxAilleurs(x)
-  if (mieux) annoncer(`${nom(x)} : ajouté ici. Moins cher à ${mieux.magasin}, ${prixDe(p, mieux.prix)} au lieu de ${prixDe(p, detail(x).prix)}.`, 'Transférer', () => deplacer([x], mieux.magasin))
+  // Rangé dans une autre liste que celle affichée : sans ce message, rien ne bougerait à l'écran.
+  if (magasin.value && cible !== magasin.value) annoncer(`${texte} : ajouté à la liste de ${cible}.`, 'Annuler', () => (deja ? db.liste.put({ ...deja }) : db.liste.delete(id)))
 }
 // Moins cher ailleurs : seulement si on connaît le prix ici, sinon il n'y a rien à comparer.
 const mieuxAilleurs = (x) => (detail(x).ailleurs ? null : detail(x).mieux)
@@ -297,7 +311,7 @@ onBeforeUnmount(() => {
       </form>
       <ul v-if="suggestions.length" class="propositions" aria-label="Tes produits">
         <li v-for="p in suggestions" :key="p.id">
-          <button @click="choisir(p.nom)"><span class="nom">{{ p.nom }}<small v-if="dedans.has(p.id)"> déjà dans la liste, ×{{ dedans.get(p.id) }}</small></span><span class="nombre">{{ euros(paye(p)) }} €</span></button>
+          <button @click="choisir(p.nom)"><span class="nom">{{ p.nom }}<small v-if="dedans.has(p.id)"> déjà dans la liste, ×{{ dedans.get(p.id) }}</small><small v-else-if="infos(p, magasin).ailleurs" class="origine">jamais acheté ici, prix de {{ infos(p, magasin).ailleurs }}</small></span><span class="nombre">{{ euros(paye(p)) }} €</span></button>
         </li>
       </ul>
       <div v-if="aRemplir.length && !saisie && (magasin || !visibles.length)" class="remplissages">
@@ -306,6 +320,18 @@ onBeforeUnmount(() => {
           <span><template v-if="magasin">Ma liste habituelle</template><template v-else><Point :magasin="h.lieu" />{{ h.lieu }}</template><small>{{ h.articles.length }} article{{ h.articles.length > 1 ? 's' : '' }} de tes tickets</small></span> <b aria-hidden="true">+</b>
         </button>
       </div>
+      <dialog v-if="question" class="fenetre" aria-labelledby="titre-question" @vue:mounted="({ el }) => el.showModal()" @close="question = null" @click.self="$event.target.close()">
+        <div>
+          <header class="titre"><h2 id="titre-question">{{ question.p.nom }}</h2><Fermer @click="$event.target.closest('dialog').close()" /></header>
+          <p>{{ infos(question.p, question.ici).ailleurs ? `Jamais acheté à ${question.ici} : il n'y est peut-être pas, ou sous un autre nom.` : `Moins cher à ${question.la}.` }} Où l'ajouter ?</p>
+          <div class="remplissages">
+            <button v-for="m in [question.la, question.ici]" :key="m" class="remplir" :class="{ principal: m === question.la }" @click="repondre(m)">
+              <span><Point v-if="m !== question.la" :magasin="m" />{{ m }}<small>{{ m === question.la ? 'le moins cher connu' : infos(question.p, m).ailleurs ? 'prix inconnu ici' : 'le magasin affiché' }}</small></span>
+              <b v-if="!infos(question.p, m).ailleurs" class="nombre">{{ euros(infos(question.p, m).paye) }} €</b>
+            </button>
+          </div>
+        </div>
+      </dialog>
       <dialog v-if="brouillon" class="fenetre" aria-labelledby="titre-habituelle" @vue:mounted="({ el }) => el.showModal()" @close="brouillon = null" @click.self="$event.target.close()">
         <div>
           <header class="titre"><h2 id="titre-habituelle">Ma liste habituelle</h2><Fermer @click="$event.target.closest('dialog').close()" /></header>
