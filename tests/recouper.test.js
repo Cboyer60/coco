@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { enteteSur, lireEntetes, plusProbable, recouper } from '../src/lecture/recouper.js'
 
 const t = (total, ...prix) => ({
@@ -47,8 +47,10 @@ it("ne choisit pas entre deux dates à égalité, et préfère un magasin avec s
   const lectures = [lire('2025-01-08', 'Auchan'), lire('2025-01-05', 'Auchan')]
   expect(recouper(lectures)).toBeNull()
   expect(enteteSur(plusProbable(lectures))).toBe(false)
+  vi.setSystemTime(new Date('2025-01-10'))
   const r = recouper([...lectures, lire('2025-01-05', 'Auchan Ville')])
   expect([r.date, r.magasin, enteteSur(r)]).toEqual(['2025-01-05', 'Auchan Ville', true])
+  vi.useRealTimers()
 })
 it('préfère le prix moins lu quand lui seul retrouve le total', () => {
   expect(prix(recouper([t(700, 340, 400), t(700, 340, 400), t(700, 300, 400)]))).toEqual([300, 400])
@@ -65,7 +67,15 @@ it('garde le poids et le prix au kilo de la lecture où ils sont justes', () => 
 
 it("n'accepte pas une date lue une seule fois, et prend la ville d'une autre lecture", () => {
   const lire = (date, enseigne, ville) => ({ enseigne, magasin: enseigne, ville, date, heure: '', caisse: '' })
-  const lues = [lire('2020-01-02', 'Marché Frais'), lire('', ''), lire('2026-01-02', '', 'Ville')]
+  const lues = [lire('2026-01-03', 'Marché Frais'), lire('', ''), lire('2026-01-02', '', 'Ville')]
   expect(lireEntetes(lues)).toMatchObject({ magasin: 'Marché Frais Ville', date: '' })
   expect(lireEntetes([...lues, lire('2026-01-02', '')]).date).toBe('2026-01-02')
+})
+
+it("prend l'année la plus récente quand les lectures se contredisent, et demande de vérifier", () => {
+  const lire = (date) => ({ enseigne: 'A', magasin: 'A Ville', date, heure: '', caisse: '' })
+  expect(lireEntetes(['2025-01-02', '2025-01-02', '2026-01-02'].map(lire))).toMatchObject({ date: '2026-01-02', dateDoute: true })
+  expect(lireEntetes(['2025-01-02', '2025-01-02'].map(lire))).toMatchObject({ date: '2025-01-02', dateDoute: true })
+  const hier = new Date(Date.now() - 864e5).toISOString().slice(0, 10)
+  expect(lireEntetes([hier, hier].map(lire))).toMatchObject({ date: hier, dateDoute: false })
 })

@@ -4,10 +4,10 @@ import { reconnaitre } from './pdf.js'
 // Le recadrage peut se tromper de papier : un essai s'en passe.
 export const REGLAGES = [{ largeur: 1786, recadrer: true, lisser: true }, { largeur: 1637, recadrer: true }, { largeur: 1488, recadrer: true, lisser: true }, { largeur: 1786 }]
 // Remis à plat, l'en-tête d'un ticket de travers se lit bien mieux, mais les prix un peu moins : seulement si l'en-tête est incertain.
-// Les deux derniers suivent un papier qui se relève d'un seul côté. Ils lisent moins bien les autres : seulement si les deux premiers n'ont pas suffi.
+// Les deux derniers suivent un papier plié ou qui se relève, et une encre usée : seulement si les deux premiers n'ont pas suffi.
 export const SECOURS = [
   { largeur: 1786, recadrer: true, lisser: true, aplati: true }, { largeur: 1786, aplati: true },
-  { largeur: 1786, recadrer: true, lisser: true, aplati: 'courbe' }, { largeur: 1488, recadrer: true, lisser: true, aplati: 'courbe' },
+  { largeur: 1786, recadrer: true, aplati: 'courbe', pale: true }, { largeur: 1488, recadrer: true, lisser: true, aplati: 'courbe', pale: true },
 ]
 const HAUTEUR_MAX = 6000 // un canvas de plus de 16 Mpx échoue sur iPhone
 
@@ -146,17 +146,64 @@ export function pentes(points, h) {
   }
 }
 
-// Décale chaque colonne pour remettre les lignes à plat. gauche et droite : la pente de chaque moitié, un papier qui se relève ne penche que d'un côté.
-function aplatir(canvas, gauche, droite) {
+// Un pli ou un bord qui se relève : la pente change aussi dans la largeur. Rend le décalage des lignes en (x, y), nul au milieu.
+// À chaque hauteur, on déplace les côtés par petits pas tant que l'encre se regroupe mieux en lignes.
+const NOEUDS = 8
+export function courbes(points, l, h) {
+  const pente = pentes(points, h)
+  const pas = h / BANDES
+  const large = l / NOEUDS
+  const bandes = Array.from({ length: BANDES }, () => [])
+  for (const p of points) bandes[Math.floor(p[1] / pas)]?.push(p)
+  const grille = bandes.map((_, i) => {
+    const voisins = bandes.slice(Math.max(0, i - 1), i + 2).flat()
+    let d = Array.from({ length: NOEUDS + 1 }, (_, k) => pente((i + 0.5) * pas) * (k - NOEUDS / 2) * large)
+    if (voisins.length < 200) return d
+    const rangs = new Uint32Array(h * 2)
+    const noter = (essai) => {
+      rangs.fill(0)
+      for (const [x, y] of voisins) {
+        const k = Math.min(NOEUDS - 1, Math.max(0, Math.floor(x / large)))
+        const j = Math.round(y - essai[k] - (x / large - k) * (essai[k + 1] - essai[k]) + h / 2)
+        if (j >= 0 && j < rangs.length) rangs[j]++
+      }
+      return rangs.reduce((s, n) => s + n * n, 0)
+    }
+    let note = noter(d)
+    for (const saut of [0.006, 0.003, 0.0015].map((x) => x * l)) {
+      for (let mieux = true, tour = 0; mieux && tour < 6; tour++) {
+        mieux = false
+        for (let k = 0; k <= NOEUDS; k++) {
+          if (k === NOEUDS / 2) continue
+          for (const s of [-saut, saut]) {
+            const essai = d.map((v, n) => ((k < NOEUDS / 2 ? n <= k : n >= k) ? v + s : v)) // tout le côté suit
+            if (essai.some((v, n) => n && Math.abs(v - essai[n - 1]) > large * 0.25)) continue
+            const n = noter(essai)
+            if (n > note) [note, d, mieux] = [n, essai, true]
+          }
+        }
+      }
+    }
+    return d
+  })
+  return (x, y) => {
+    const t = Math.min(BANDES - 1, Math.max(0, y / pas - 0.5))
+    const i = Math.floor(t)
+    const k = Math.min(NOEUDS - 1, Math.floor(x / large))
+    const en = (d) => d[k] + (x / large - k) * (d[k + 1] - d[k])
+    return en(grille[i]) + (t - i) * (en(grille[i + 1] ?? grille[i]) - en(grille[i]))
+  }
+}
+
+// Décale chaque colonne pour remettre les lignes à plat.
+function aplatir(canvas, decalage) {
   const { width: l, height: h } = canvas
-  const [aGauche, aDroite] = [gauche, droite].map((pente) => Float32Array.from({ length: h }, (_, y) => pente(y)))
-  if ([aGauche, aDroite].every((m) => m.every((p) => Math.abs(p) < 0.015))) return // moins d'un degré : l'OCR s'en accommode
   const c = canvas.getContext('2d')
   const avant = c.getImageData(0, 0, l, h).data
   const sortie = c.createImageData(l, h)
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < l; x++) {
-      const s = Math.min(h - 1, Math.max(0, y + (x - l / 2) * (x < l / 2 ? aGauche : aDroite)[y]))
+      const s = Math.min(h - 1, Math.max(0, y + decalage(x, y)))
       const a = Math.floor(s)
       const haut = avant[(a * l + x) * 4]
       const bas = avant[(Math.min(h - 1, a + 1) * l + x) * 4]
@@ -207,7 +254,7 @@ function couchee(image) {
   return estCouchee(points, l, h)
 }
 
-function preparer(image, { largeur, recadrer, lisser, aplati }) {
+function preparer(image, { largeur, recadrer, lisser, aplati, pale }) {
   const zone = { x: 0, y: 0, l: image.width, h: image.height }
   if (recadrer) {
     const l = 300
@@ -225,10 +272,11 @@ function preparer(image, { largeur, recadrer, lisser, aplati }) {
   const fond = moyenne(g, l, h, 25)
   const c = canvas.getContext('2d')
   const sortie = c.createImageData(l, h)
+  const blanc = pale ? 0.98 : 0.9 // encre usée : on garde les traits à peine plus foncés que le papier
   const encre = []
   for (let i = 0, j = 0; i < g.length; i++, j += 4) {
     const v = net[i] / (fond[i] || 1) // efface les ombres : seul compte l'écart avec le papier voisin
-    sortie.data[j] = sortie.data[j + 1] = sortie.data[j + 2] = ((v - 0.6) / 0.3) * 255
+    sortie.data[j] = sortie.data[j + 1] = sortie.data[j + 2] = ((v - 0.6) / (blanc - 0.6)) * 255
     sortie.data[j + 3] = 255
     if (v < 0.8 && i % 7 === 0) encre.push([i % l, Math.floor(i / l)])
   }
@@ -240,8 +288,11 @@ function preparer(image, { largeur, recadrer, lisser, aplati }) {
   const [cos, sin] = [Math.cos(angle), Math.sin(angle)]
   const tourner = ([x, y]) => [(x - l / 2) * cos - (y - h / 2) * sin + l / 2, (x - l / 2) * sin + (y - h / 2) * cos + h / 2]
   const points = encre.map(tourner)
-  const cotes = aplati === 'courbe' ? [points.filter(([x]) => x < l / 2), points.filter(([x]) => x >= l / 2)] : [points, points]
-  aplatir(droit, ...cotes.map((p) => pentes(p, h)))
+  if (aplati === 'courbe') aplatir(droit, courbes(points, l, h))
+  else {
+    const pente = pentes(points, h)
+    aplatir(droit, (x, y) => (x - l / 2) * pente(y))
+  }
   return droit
 }
 

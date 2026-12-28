@@ -220,3 +220,18 @@ Siret 111 222 333 00020 - NAF 0000Z
 T Qt Description PU TTC`])
   expect(t.magasin).toBe('Marché Frais')
 })
+
+it('lit un Marché Frais à l\'encre usée', () => {
+  const t = lireTicket([`WA20HE FRAIS
+95000 Ville
+02/01/2026 10:11:12 N° Ticket vente 1234
+T Ut D:sc-iption PJ TTC
+D 7x *PAIN TEST 0,80 € 1,60 € :
+DO x2AVET VRAC KILO
+NET 0,500 K3 x 2,10 €/<g 1,05 € -
+2 LIGN:S 3 ART-CLES
+NET TTZ 2,65 €
+CB SSC 2,65 €`])
+  expect(t).toMatchObject({ magasin: 'Marché Frais Ville', date: '2026-01-02', total: 265, nbArticles: 3 })
+  expect(t.lignes).toMatchObject([{ texte: 'PAIN TEST', quantite: 2, prix: 80 }, { texte: '2AVET VRAC KILO', prix: 105, poids: 500 }])
+})

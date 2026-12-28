@@ -48,8 +48,8 @@ async function lire(reglages, lirePages, { abandonner = () => false, secours = [
     lectures.push(lireTicket(textes))
     if (i % 2 && enteteSur(lireEntetes(lectures))) break // ils vont par deux : une date se confirme
   }
-  const { enseigne, magasin, date, heure, caisse, ...reste } = recouper(lectures) ?? plusProbable(lectures)
-  return { ...(trouve ?? reste), enseigne, magasin, date, heure, caisse }
+  const { enseigne, magasin, date, dateDoute, heure, caisse, ...reste } = recouper(lectures) ?? plusProbable(lectures)
+  return { ...(trouve ?? reste), enseigne, magasin, date, dateDoute, heure, caisse }
 }
 
 function choisir(evenement, enPhoto) {

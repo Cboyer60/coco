@@ -25,15 +25,22 @@ function voter(valeurs) {
   return [...voix].sort((a, b) => b[1] - a[1])
 }
 
-// Une date fausse d'un chiffre reste plausible : à égalité de voix, ou lue une seule fois, on n'en choisit aucune.
+// Une date fausse d'un chiffre reste plausible : jour et mois à égalité de voix, ou lus une seule fois, on n'en choisit aucun.
+// Les années se confondent (2025, 2026) : on prend la plus récente, un ticket est rarement vieux, et l'écran demande de vérifier.
+const vieille = (date) => Date.now() - Date.parse(date) > 360 * 864e5 // une année mal lue vieillit le ticket d'au moins un an
+function lireDates(dates, essais) {
+  const [[jour, voix] = [''], [, suivante] = []] = voter(dates.map((d) => d.slice(4)))
+  if (!jour || voix === suivante || (voix < 2 && essais > 1)) return { date: '' }
+  const annees = [...new Set(dates.filter((d) => d.endsWith(jour)))].sort()
+  return { date: annees.at(-1), dateDoute: annees.length > 1 || vieille(annees.at(-1)) }
+}
 export function lireEntetes(lectures) {
   const lus = (champ) => lectures.map((t) => t[champ]).filter(Boolean)
-  const [[date, voix] = [''], [, suivante] = []] = voter(lus('date'))
   const enseigne = plusSur(lus('enseigne')) ?? ''
   const magasin = plusSur(lus('magasin').filter((m) => m !== enseigne)) ?? [enseigne, enseigne && plusSur(lus('ville'))].filter(Boolean).join(' ') // de préférence avec la ville
-  return { enseigne, magasin, date: voix === suivante || (voix < 2 && lectures.length > 1) ? '' : date, heure: plusSur(lus('heure')) ?? '', caisse: plusSur(lus('caisse')) ?? '' }
+  return { enseigne, magasin, ...lireDates(lus('date'), lectures.length), heure: plusSur(lus('heure')) ?? '', caisse: plusSur(lus('caisse')) ?? '' }
 }
-export const enteteSur = (t) => !!t.date && !!t.magasin && t.magasin !== t.enseigne
+export const enteteSur = (t) => !!t.date && !t.dateDoute && !vieille(t.date) && !!t.magasin && t.magasin !== t.enseigne
 
 // Groupe les lectures qui ont le même nombre de lignes : une ligne par article, avec toutes ses valeurs lues.
 function rassembler(lectures) {

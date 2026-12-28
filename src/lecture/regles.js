@@ -1,6 +1,6 @@
 // Transforme le texte OCR d'un ticket (une chaîne par page) en ticket à contrôler.
 const PRIX = String.raw`(-?\s?\d+[.,:]\s?\d{2})\d?` // un code TVA est parfois collé au prix : « 4.521 »
-const FIN = String.raw`\s*[.,:;]?(?:\s+\S{1,2})?\s*[.,:;]?$` // code TVA séparé, facultatif
+const FIN = String.raw`\s*[.,:;]?(?:\s+\S{1,2})?\s*[.,:;'‘’-]?$` // code TVA séparé, facultatif
 const ARTICLE = new RegExp(`^(.*?\\S)\\s+${PRIX}${FIN}`)
 // Le X des quantités est parfois lu %.
 const QUANTITE = new RegExp(`^(\\d+)\\s*[xX%]\\s*${PRIX}\\s*[€eE]?\\s+${PRIX}${FIN}`)
@@ -26,14 +26,14 @@ const MODELES = [
   },
   {
     enseigne: 'Marché Frais',
-    nom: /MARCH[EÉ]\s+FRAIS/i,
-    article: new RegExp(`^\\S{1,2}\\s+([\\dIl]+)\\s*[xX]\\s+(.*?\\S)\\s+${PRIX}\\s*\\S{0,2}\\s+${PRIX}${FIN}`),
+    nom: /(?:MARCH[EÉ]|[MW]A\S{3}E)\s+FRAIS/i, // encre usée : « WA20HE FRAIS »
+    article: new RegExp(`^\\S{1,2}\\s+([\\dIlZ]+)\\s*[xX]\\s+(.*?\\S)\\s+${PRIX}\\s*\\S{0,2}\\s+${PRIX}${FIN}`),
     // Produit pesé : le nom, puis « NET 0,500 kg x 2,00 €/kg 1,00 € » et la tare « PT 0,004 kg ».
-    pesee: new RegExp(`^\\S{2,4}\\s+(\\d+)[.,]\\s?(\\d{3})\\s*k\\S?\\s*[xX×%]\\s*${PRIX}\\s*\\S{0,5}\\s+${PRIX}${FIN}`),
+    pesee: new RegExp(`^\\S{2,4}\\s+(\\d+)[.,]\\s?(\\d{3})\\s*[kK]\\S?\\s*[xX×%]\\s*${PRIX}\\s*\\S{0,5}\\s+${PRIX}${FIN}`),
     tare: /^\S{0,3}\s*\d+[.,]\s?\d{3}\s*k\S?$/i,
-    nombre: /\d\s+LIG\S*\s+(\d+)\s+ARTICLES?/i, // propre à cette caisse : reconnaît aussi le modèle si le nom est illisible
-    fin: /^\S{0,2}\s*\d+\s+LIG|^(\S{1,2}\s+)?\S?T?VA\s+\S*aux\b|Montant\s+[ée]lig|^\S*OTAL\s+HT\b|^NET\s+T\S?C\b/i,
-    net: new RegExp(`^NET\\s+T\\S?C\\s+${PRIX}`, 'i'),
+    nombre: /\d\s+LIG\S*\s+(\d+)\s+ART\S{0,2}CLES?/i, // propre à cette caisse : reconnaît aussi le modèle si le nom est illisible
+    fin: /^\S{0,2}\s*\d+\s+LIG|^(\S{1,2}\s+)?\S?T?VA\s+\S*aux\b|Montant\s+[ée]lig|^\S*OTAL\s+HT\b|^NET\s+\S{2,4}\s+\d+[.,]\s?\d{2}\b/i,
+    net: new RegExp(`^NET\\s+\\S{2,4}\\s+${PRIX}`, 'i'),
     carte: new RegExp(`^CB\\b.*?\\s${PRIX}${FIN}`),
     caisse: /Ticket\s+vente\s+(\d+)/i,
   },
@@ -43,7 +43,7 @@ const PAIEMENT = /^(CB\b|CARTE\b|Bon d.achat|Bon imm[ée]diat|Reste [àa] payer|
 const MOIS = ['jan', 'fev', 'mar', 'avr', 'mai', 'juin', 'juil', 'aou', 'sep', 'oct', 'nov', 'dec']
 
 const cents = (s) => Math.round(Number(s.replace(/\s/g, '').replace(/[,:]/, '.')) * 100)
-const nettoyer = (s) => s.replace(/^\s*x\s+/, '').replace(/^[^\p{L}\d]+/u, '').replace(/\s*(\.{2,}|…)[\s.…]*$/, '').replace(/\s{2,}/g, ' ').trim() // « .. » : nom coupé par la caisse
+const nettoyer = (s) => s.replace(/^\s*x\s+/, '').replace(/^[^\p{L}\d]+/u, '').replace(/\s*(\.{2,}|…)[\s.…]*$/, '').replace(/\s+[‘’'`|:-]$/, '').replace(/\s{2,}/g, ' ').trim() // « .. » : nom coupé par la caisse
 const cle = (s) => s.toUpperCase().replace(/[^A-Z0-9]/g, '')
 const sansAccent = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 
@@ -62,7 +62,7 @@ function lireDate(texte) {
 }
 
 function lireEntete(lignes, toutes) {
-  const i = lignes.findIndex((l) => /^Caisse\b|\bCaisse\s+\d+$|\bDescription\b/i.test(l))
+  const i = lignes.findIndex((l) => /^Caisse\b|\bCaisse\s+\d+$|\bDescription\b|^T\s+\S{2}\s+D/i.test(l))
   const tete = lignes.slice(0, i < 0 ? 10 : i + 2)
   // En-tête illisible : le nom revient souvent en bas (site, carte de fidélité). Pas dans un article : « AUCHAN PUREE ».
   const nomme = (ou) => MODELES.find((m) => ou.some((l) => m.nom.test(l)))
@@ -87,6 +87,8 @@ function lireEntete(lignes, toutes) {
 }
 
 function compter(texte, quantite, unitaire, montant) {
+  // « 7x 1,49 2,98 » : le prix et le montant s'accordent sur 2, c'est la quantité qui est mal lue.
+  if (unitaire > 0 && montant >= unitaire && montant % unitaire === 0) quantite = montant / unitaire
   // Le montant de la ligne fait foi si la division tombe juste.
   const prix = quantite && montant % quantite === 0 ? montant / quantite : unitaire
   return { texte, quantite, prix, ...(unitaire !== prix && { unitaire }) } // l'un des deux est mal lu : recouper tranchera
@@ -124,9 +126,9 @@ export function lireTicket(pages) {
       if (modele.tare?.test(l)) continue
       const q = l.match(QUANTITE)
       const precedente = lignes.at(-1)
-      if (complete) ligne = compter(nettoyer(complete[2]), +complete[1].replace(/[Il]/g, '1'), cents(complete[3]), cents(complete[4]))
+      if (complete) ligne = compter(nettoyer(complete[2]), +complete[1].replace(/[Il]/g, '1').replace(/Z/g, '2'), cents(complete[3]), cents(complete[4]))
       else if (pesee && attente) {
-        const texte = nettoyer(attente.replace(/^\S[^\p{L}\d\s]?\s+(x(?=[A-Z]))?/u, '')) // « D *OIGNON », l'étoile parfois lue x
+        const texte = nettoyer(attente.replace(/^(\S[^\p{L}\d\s]?|\S{2}(?=\s+[x*+]))\s+(x(?=[A-Z\d]))?/u, '')) // « D *OIGNON », l'étoile parfois lue x
         ligne = { texte, quantite: 1, prix: cents(pesee[4]), poids: +(pesee[1] + pesee[2]), kilo: cents(pesee[3]) }
       } else if (q && attente) {
         ligne = compter(attente, +q[1], cents(q[2]), cents(q[3]))

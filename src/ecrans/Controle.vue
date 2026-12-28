@@ -62,11 +62,13 @@ async function enregistrer() {
 
     <p v-if="t.lignes.some((l) => l.doute)" class="a-verifier">Prix en orange : mal lisibles sur la photo, compare-les au ticket.<template v-if="!c.ok"> Si la photo a bougé, mieux vaut la reprendre.</template></p>
 
-    <details :open="!c.ok || null">
+    <p v-if="t.dateDoute" class="a-verifier">Année mal lisible sur la photo : vérifie que c'est bien {{ t.date.slice(0, 4) || 'la bonne' }}.</p>
+
+    <details :open="!c.ok || t.dateDoute || null">
       <summary>Magasin, date et total</summary>
       <div class="entete">
         <label class="large">Magasin <input v-model="t.magasin" /></label>
-        <label>Date <input v-model="t.date" type="date" /></label>
+        <label>Date <input v-model="t.date" type="date" @change="t.dateDoute = false" /></label>
         <label>Total (€) <input :value="euros(t.total)" inputmode="decimal" @change="prix(t, 'total', $event)" /></label>
         <label>Articles <input :value="t.nbArticles" inputmode="numeric" @change="entier(t, 'nbArticles', $event)" /></label>
       </div>
