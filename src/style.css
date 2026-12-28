@@ -114,6 +114,20 @@ section:has(> .scan) { padding-bottom: 4.5rem; }
 .proposes { display: grid; gap: .5rem; }
 .proposes button { width: 100%; min-height: 52px; justify-content: space-between; gap: 1rem; text-align: left; border-color: var(--accent); }
 .fiche details { width: 100%; }
+.doublons li { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: .7rem 0; border-top: 1px solid var(--trait); }
+.doublons small { display: block; }
+.compris { width: 100%; min-height: 52px; margin: 1rem 0; }
+/* Couleurs officielles du Nutri-Score. Lettres foncées sur B, C et D : le blanc y serait peu lisible. */
+.nutriscore { display: inline-flex; align-items: center; margin: .2rem 0 .2rem .2rem; vertical-align: middle; }
+.nutriscore i { width: 1.3rem; line-height: 1.5rem; text-align: center; font-size: .85rem; font-style: normal; font-weight: 700; color: #17302a99; }
+.nutriscore .ici { width: 2rem; line-height: 2.2rem; border-radius: 8px; font-size: 1.3rem; color: #17302a; }
+.nutriscore .A { background: #038141; }
+.nutriscore .B { background: #85bb2f; }
+.nutriscore .C { background: #fecb02; }
+.nutriscore .D { background: #ee8100; }
+.nutriscore .E { background: #e63e11; }
+.nutriscore .A, .nutriscore .E { color: #fffc; }
+.nutriscore .ici:is(.A, .E) { color: #fff; }
 .nutrition table { width: 100%; }
 .nutrition th { color: inherit; }
 .nutrition p { margin: .5rem 0 0; }

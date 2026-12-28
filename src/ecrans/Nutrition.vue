@@ -15,7 +15,7 @@ const nombre = (v) => Number(v).toLocaleString('fr-FR', { maximumFractionDigits:
 
 <template>
   <details v-if="f && (lignes.length || f.nutriscore)" class="nutrition">
-    <summary>Valeurs nutritionnelles <span v-if="f.nutriscore" class="badge" :class="{ hausse: f.nutriscore > 'C' }">Nutri-Score {{ f.nutriscore }}</span></summary>
+    <summary>Valeurs nutritionnelles <span v-if="f.nutriscore" class="nutriscore" role="img" :aria-label="`Nutri-Score ${f.nutriscore}`"><i v-for="n in 'ABCDE'" :key="n" :class="[n, { ici: n === f.nutriscore }]">{{ n }}</i></span></summary>
     <table v-if="lignes.length">
       <caption>Pour 100 g ou 100 ml</caption>
       <tbody>

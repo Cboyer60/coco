@@ -8,6 +8,7 @@ import { lireTicket } from '../lecture/regles.js'
 import { fichiersPartages } from '../partage.js'
 import Appareil from './Appareil.vue'
 import Controle from './Controle.vue'
+import Fermer from './Fermer.vue'
 
 const emit = defineEmits(['enregistre'])
 const aControler = ref([])
@@ -15,7 +16,7 @@ const enregistres = ref([]) // enregistrés sans contrôle, encore annulables
 const dossier = ref(null)
 const avecDossier = 'showDirectoryPicker' in window // Chrome, pas Safari ni Firefox
 const info = ref('')
-const dejaLa = ref([]) // tickets déjà enregistrés : une information, pas une erreur
+const dejaLa = ref([]) // tickets déjà enregistrés, montrés dans une fenêtre
 const etat = ref('')
 const avancement = ref(0) // part lue de tous les tickets choisis, de 0 à 1
 const version = __VERSION__
@@ -124,7 +125,7 @@ async function importer(fichiers, enPhoto) {
       try {
         const ticket = await lireUn()
         if (await dejaImporte(ticket)) {
-          dejaLa.value.push(`${nom} : déjà enregistré.`)
+          dejaLa.value.push(await nommer(ticket))
           faits.push(fichiers[i])
         } else if (!ticket.enseigne || !ticket.lignes.length) {
           messages.value.push(`${nom} : ticket Leclerc non reconnu.${enPhoto ? ' Reprends la photo à plat, bien éclairée, avec le haut du ticket visible.' : ''}`)
@@ -210,9 +211,22 @@ onBeforeUnmount(() => {
     <ul v-if="messages.length" class="messages" role="alert">
       <li v-for="m in messages" :key="m">{{ m }}</li>
     </ul>
-    <ul v-if="dejaLa.length" class="discret" role="status">
-      <li v-for="m in dejaLa" :key="m">{{ m }}</li>
-    </ul>
+    <dialog v-if="dejaLa.length && !etat" class="fenetre" aria-labelledby="titre-doublon" @vue:mounted="({ el }) => el.showModal()" @close="dejaLa = []" @click.self="$event.target.close()">
+      <div>
+        <header class="titre">
+          <h2 id="titre-doublon">{{ dejaLa.length > 1 ? `${dejaLa.length} tickets déjà enregistrés` : 'Ticket déjà enregistré' }}</h2>
+          <Fermer @click="$event.target.closest('dialog').close()" />
+        </header>
+        <p>{{ dejaLa.length > 1 ? 'Ils ne sont pas ajoutés' : "Il n'est pas ajouté" }} une deuxième fois : tes prix restent justes.</p>
+        <ul class="doublons">
+          <li v-for="(t, i) in dejaLa" :key="i">
+            <span><b>{{ t.magasin }}</b><small>{{ jour(t.date) }}, {{ t.nbArticles }} article{{ t.nbArticles > 1 ? 's' : '' }}</small></span>
+            <b class="nombre">{{ euros(t.total) }} €</b>
+          </li>
+        </ul>
+        <button class="principal compris" autofocus @click="$event.target.closest('dialog').close()">J'ai compris</button>
+      </div>
+    </dialog>
     <ul v-if="enregistres.length" class="enregistres" role="status">
       <li v-for="x in enregistres" :key="x.id">
         <span>Enregistré : <b>{{ x.ticket.magasin }}</b>, {{ jour(x.ticket.date) }}
@@ -231,7 +245,7 @@ onBeforeUnmount(() => {
     <template v-if="aControler.length">
       <p class="discret">{{ aControler.length }} à contrôler</p>
       <Controle v-for="x in aControler.slice(0, 1)" :key="x.cle" :ticket="x.ticket"
-        @fini="retirer(x.cle, true)" @abandon="retirer(x.cle, false)" />
+        @fini="retirer(x.cle, true)" @abandon="retirer(x.cle, false)" @doublon="(t) => { retirer(x.cle, false); dejaLa.push(t) }" />
     </template>
   </section>
 </template>

@@ -1,10 +1,10 @@
 <script setup>
 import { computed, reactive, ref } from 'vue'
 import { centimes, controler, euros, jour } from '../controle.js'
-import { enregistrerTicket } from '../db.js'
+import { dejaImporte, enregistrerTicket } from '../db.js'
 
 const props = defineProps({ ticket: { type: Object, required: true } })
-const emit = defineEmits(['fini', 'abandon'])
+const emit = defineEmits(['fini', 'abandon', 'doublon'])
 // Copie de travail : l'original n'est pas modifié.
 const t = reactive(JSON.parse(JSON.stringify(props.ticket)))
 const c = computed(() => controler(t))
@@ -38,6 +38,7 @@ async function enregistrer() {
   erreur.value = ''
   occupe.value = true
   try {
+    if (await dejaImporte(t)) return emit('doublon', t) // reconnu seulement après correction du total ou de la date
     await enregistrerTicket(JSON.parse(JSON.stringify(t)))
     navigator.storage?.persist?.() // demande au navigateur de ne pas effacer les données
     emit('fini')
