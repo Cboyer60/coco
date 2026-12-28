@@ -69,7 +69,7 @@ const composer = ({ base: { nbLignes, ...base }, lignes }, choix) => {
     const pesees = lues.map((x) => pesee({ ...x, prix }))
     return { ...ligne, quantite, prix, ...pesees.find((x) => x.kilo), ...(valeurs.length > 1 && { doute: true }) } // l'écran la montre à vérifier
   })
-  return { ...base, ...(nbLignes && { nbArticles: compterArticles(choisies, nbLignes) }), lignes: choisies }
+  return { ...base, ...(nbLignes && { nbLignes, nbArticles: compterArticles(choisies, nbLignes) }), lignes: choisies }
 }
 
 // Aucune lecture ne tombe juste, mais l'OCR ne se trompe pas au même endroit à chaque fois.

@@ -314,3 +314,10 @@ it('reconnaît une ligne Lidl sûre : prix × quantité redonne le montant, mêm
   const [a, b, c] = lireTicket([LIDL]).lignes.filter((l) => l.prix > 0)
   expect([a.sur, b.sur, c.sur]).toEqual([true, true, undefined])
 })
+
+it('lit un rabais Lidl au nom abîmé et sans signe comme une remise, pas un article à 20 %', () => {
+  const lignes = (l) => lireTicket([LIDL.replace('Rabais 20% -0,80', l)]).lignes.slice(1, 2)
+  expect(lignes('Rabals 20% 0,80')).toMatchObject([{ prix: -80 }])
+  expect(lignes('Rabais 20% —0,80')).toMatchObject([{ prix: -80 }])
+  expect(lignes('Fromage 20% 0,80 1 0,80 A T')).toMatchObject([{ texte: 'Fromage 20%', prix: 80 }])
+})

@@ -407,3 +407,9 @@ it("restaure une sauvegarde d'avant les réglages de magasin", async () => {
   await restaurer(JSON.stringify(s))
   expect(await magasinsConnus()).toMatchObject([{ nom: 'A', tickets: 1 }])
 })
+
+it('ne cherche pas de nom de produit à une remise', async () => {
+  await importer(ticket('2026-01-01', 'A', ['RADIS ROSE', 100]))
+  const t = await nommer({ ...ticket('2026-01-02', 'A', ['X', 500], ['RADIS ROSF', -100]) }, { noms: [], marques: [] })
+  expect(t.lignes[1]).toEqual({ texte: 'RADIS ROSF', lu: 'RADIS ROSF', prix: -100, quantite: 1 })
+})

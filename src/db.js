@@ -58,6 +58,7 @@ export async function nommer(t, lexique) {
   const modeles = [...connues, ...corriges.map((p) => ({ cle: cleLu(t, { lu: p.nom }), produitId: p.id }))]
   const dico = lexique && compterMots(lexique.noms, (await db.produits.toArray()).map((p) => p.nom), lexique.marques)
   const lignes = await Promise.all(t.lignes.map(async ({ variantes = [], ...l }) => {
+    if (l.prix < 0) return { ...l, lu: l.texte } // une remise n'est pas un produit : rien à reconnaître
     const cle = cleLu(t, { lu: l.texte })
     let c = await db.correspondances.get(cle)
     if (!c) {

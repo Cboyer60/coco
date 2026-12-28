@@ -1,13 +1,27 @@
 <script setup>
-import { computed, reactive, ref } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { centimes, controler, euros, jour, plusRecente } from '../controle.js'
 import { dejaImporte, enregistrerTicket } from '../db.js'
+import { compterArticles } from '../lecture/regles.js'
 
 const props = defineProps({ ticket: { type: Object, required: true } })
 const emit = defineEmits(['fini', 'abandon', 'doublon'])
 // Copie de travail : l'original n'est pas modifié.
 const t = reactive(JSON.parse(JSON.stringify(props.ticket)))
 const c = computed(() => controler(t))
+// Lidl imprime le nombre de lignes, pas d'articles : il suit les quantités corrigées.
+watch(() => t.nbLignes && compterArticles(t.lignes, t.nbLignes), (n) => { if (n) t.nbArticles = n })
+// Une remise lue sans son signe « − » compte en plus au lieu de compter en moins : l'écart vaut deux fois son montant.
+const enTrop = (l) => l.prix > 0 && c.value.ecart === 2 * l.quantite * l.prix
+function enRemise(l) {
+  Object.assign(l, { texte: l.texte || 'Remise', prix: -l.quantite * l.prix, quantite: 1, doute: false })
+}
+function remise(l, evenement) {
+  const n = centimes(evenement.target.value)
+  l.prix = n === null ? null : -Math.abs(n)
+  if (l.prix) evenement.target.value = euros(-l.prix)
+  l.doute = false
+}
 const erreur = ref('')
 const occupe = ref(false)
 
@@ -79,13 +93,20 @@ async function enregistrer() {
     <ul class="lignes">
       <template v-for="(l, i) in t.lignes" :key="i">
       <li v-if="l.rayon && l.rayon !== t.lignes[i - 1]?.rayon" class="rayon">{{ l.rayon }}</li>
-      <li>
+      <li v-if="l.prix < 0" class="remise">
+        <span class="intitule">Remise<small v-if="l.texte !== 'Remise'">{{ l.texte }}</small></span>
+        <span aria-hidden="true">−</span>
+        <input :value="euros(-l.prix)" inputmode="decimal" class="nombre" :class="{ 'a-verifier': l.doute }" :aria-label="`Montant de la remise, ${l.texte}`" @change="remise(l, $event)" />
+        <button type="button" class="retirer" :aria-label="`Retirer la remise ${l.texte}`" @click="retirer(i)">×</button>
+      </li>
+      <li v-else>
         <input v-model="l.texte" :aria-label="`Nom de l'article ${i + 1}`" class="nom" />
         <input :value="l.quantite" inputmode="numeric" class="nombre quantite" :aria-label="`Quantité, ${l.texte}`" @change="entier(l, 'quantite', $event)" />
         <span aria-hidden="true">×</span>
         <input :value="euros(l.prix)" inputmode="decimal" class="nombre" :class="{ 'a-verifier': l.doute }" :aria-label="`Prix unitaire${l.doute ? ' à vérifier' : ''}, ${l.texte}`" @change="prix(l, 'prix', $event)" />
         <span class="nombre montant">{{ euros(l.quantite * l.prix) }}</span>
         <button type="button" class="retirer" :aria-label="`Retirer ${l.texte}`" @click="retirer(i)">×</button>
+        <button v-if="enTrop(l)" type="button" class="propose" @click="enRemise(l)">C'est une remise ?</button>
         <button v-if="l.propose && l.texte === l.lu" type="button" class="propose" @click="l.texte = l.propose">C'est « {{ l.propose }} » ?</button>
       </li>
       </template>

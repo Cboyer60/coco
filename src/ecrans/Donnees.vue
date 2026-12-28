@@ -134,8 +134,9 @@ async function supprimer(t) {
         </header>
         <p>{{ jour(ouvert.date) }}{{ ouvert.heure && ` à ${ouvert.heure}` }}{{ ouvert.caisse && ` · caisse ${ouvert.caisse}` }}</p>
         <ul class="doublons">
-          <li v-for="l in ouvert.lignes" :key="l.id">
-            <span>{{ l.nom }}
+          <li v-for="l in ouvert.lignes" :key="l.id" :class="{ remise: l.prix < 0 }">
+            <span>{{ l.prix < 0 ? 'Remise' : l.nom }}
+              <small v-if="l.prix < 0 && l.nom !== 'Remise'">{{ l.nom }}</small>
               <small v-if="l.kilo">{{ (l.poids / 1000).toLocaleString('fr-FR', { minimumFractionDigits: 3 }) }} kg à {{ euros(l.kilo) }} €/kg</small>
               <small v-if="l.quantite > 1">{{ l.quantite }} × {{ euros(l.prix) }} €</small>
               <small v-if="l.lu && normaliser(l.lu) !== normaliser(l.nom)">Sur le ticket : {{ l.lu }}</small>
