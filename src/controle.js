@@ -36,3 +36,10 @@ export const unitaire = (prix, lot) => Math.round(prix / lot)
 // Poids (en grammes) et prix au kilo d'un article pesé, s'ils redonnent bien son montant. Sinon l'un d'eux est mal lu.
 export const pesee = ({ poids, kilo, prix }) => (poids > 0 && kilo > 0 && Math.abs((poids * kilo) / 1000 - prix) <= 1 ? { poids, kilo } : {})
 export const prixDe = (produit, prix) => `${euros(prix)} €${produit.parKilo ? '/kg' : ''}`
+
+// Le même jour, l'année la plus récente déjà passée : ce qu'une année mal lue était sans doute.
+export function plusRecente(date, maintenant = new Date()) {
+  const annee = maintenant.getFullYear()
+  const proche = [annee, annee - 1].map((a) => `${a}${date.slice(4)}`).find((d) => Date.parse(d) <= maintenant)
+  return proche > date ? proche : ''
+}

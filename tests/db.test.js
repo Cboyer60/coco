@@ -1,4 +1,5 @@
 import 'fake-indexeddb/auto'
+import { plusRecente } from '../src/controle.js'
 import { beforeEach, expect, it } from 'vitest'
 import { classer, codesDe, db, dejaImporte, enregistrerTicket, exporter, fixerLot, fusionner, importerCorrespondances, lignesDe, meilleurPrix, mouvements, nommer, normaliser, noterNouveau, noterReleve, produitsConnus, relierCode, renommer, restaurer, retirerReleve, supprimerTicket, tousLesPrix } from '../src/db.js'
 
@@ -285,4 +286,17 @@ it('propose un produit déjà acheté quand le nom lu est trop abîmé, sans le 
   await enregistrerTicket({ ...ticket('2026-01-08', 'A', ['', 129]), lignes: [{ ...salade, prix: 129, texte: salade.propose }] })
   expect((await lire('3ALADE XERTE KILO'))[0].texte).toBe('SALADE VERTE KILO')
   expect(await db.produits.count()).toBe(2)
+})
+
+it("propose un produit d'après la meilleure des lectures de la photo", async () => {
+  await importer(ticket('2026-01-01', 'A', ['SALADE VERTE', 129]))
+  const t = ticket('2026-01-08', 'A', ['3A_ DE <ERTE', 129])
+  expect((await nommer(t)).lignes[0].propose).toBeUndefined()
+  t.lignes[0].variantes = ['3A_ DE <ERTE', 'SALADE XERTE']
+  expect((await nommer(t)).lignes[0]).toMatchObject({ texte: '3A_ DE <ERTE', propose: 'SALADE VERTE' })
+})
+
+it("propose l'année la plus récente qui n'est pas à venir", () => {
+  const le = new Date('2026-12-28T12:00:00Z')
+  expect(['2025-11-09', '2020-12-30', '2026-11-09'].map((d) => plusRecente(d, le))).toEqual(['2026-11-09', '2025-12-30', ''])
 })

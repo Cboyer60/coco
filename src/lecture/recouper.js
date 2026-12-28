@@ -54,7 +54,7 @@ function rassembler(lectures) {
       // Sur « 2 X 1.50 = 3.00 », le prix est lu deux fois : deux voix.
       const valeurs = voter(lues.flatMap((x) => [x.prix, ...(x.quantite > 1 ? [x.unitaire ?? x.prix] : [])].map((p) => `${x.quantite}|${p}`)))
         .map(([v, voix]) => ({ quantite: +v.split('|')[0], prix: +v.split('|')[1], voix }))
-      return { ligne: { ...l, unitaire: undefined, poids: undefined, kilo: undefined, texte: plusSur(lues.map((x) => x.texte)) }, valeurs, lues }
+      return { ligne: { ...l, unitaire: undefined, poids: undefined, kilo: undefined, texte: plusSur(lues.map((x) => x.texte)), variantes: [...new Set(lues.map((x) => x.texte))] }, valeurs, lues }
     })
     return { base: { ...entete, total, nbArticles, exact: false }, lignes, totalSur: voix !== suivante }
   })

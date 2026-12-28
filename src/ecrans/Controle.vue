@@ -1,6 +1,6 @@
 <script setup>
 import { computed, reactive, ref } from 'vue'
-import { centimes, controler, euros, jour } from '../controle.js'
+import { centimes, controler, euros, jour, plusRecente } from '../controle.js'
 import { dejaImporte, enregistrerTicket } from '../db.js'
 
 const props = defineProps({ ticket: { type: Object, required: true } })
@@ -62,7 +62,9 @@ async function enregistrer() {
 
     <p v-if="t.lignes.some((l) => l.doute)" class="a-verifier">Prix en orange : mal lisibles sur la photo, compare-les au ticket.<template v-if="!c.ok"> Si la photo a bougé, mieux vaut la reprendre.</template></p>
 
-    <p v-if="t.dateDoute" class="a-verifier">Année mal lisible sur la photo : vérifie que c'est bien {{ t.date.slice(0, 4) || 'la bonne' }}.</p>
+    <p v-if="t.dateDoute" class="a-verifier">Année mal lisible sur la photo : vérifie que c'est bien {{ t.date.slice(0, 4) || 'la bonne' }}.
+      <button v-if="t.date && plusRecente(t.date)" type="button" @click="t.date = plusRecente(t.date); t.dateDoute = false">C'est {{ plusRecente(t.date).slice(0, 4) }}</button>
+    </p>
 
     <details :open="!c.ok || t.dateDoute || null">
       <summary>Magasin, date et total</summary>
