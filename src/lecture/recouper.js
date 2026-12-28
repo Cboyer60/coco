@@ -1,4 +1,5 @@
 import { controler, pesee } from '../controle.js'
+import { compterArticles } from './regles.js'
 
 const MAX = 16 // combinaisons essayées : au-delà, l'une d'elles peut tomber juste par hasard
 
@@ -42,31 +43,34 @@ export function lireEntetes(lectures) {
 }
 export const enteteSur = (t) => !!t.date && !t.dateDoute && !vieille(t.date) && !!t.magasin && t.magasin !== t.enseigne
 
-// Groupe les lectures qui ont le même nombre de lignes : une ligne par article, avec toutes ses valeurs lues.
+// Groupe les lectures qui ont le même nombre de lignes, remises aux mêmes places : une remise sautée décale tout le reste.
+// Rend une ligne par article, avec toutes ses valeurs lues.
+const forme = (t) => t.lignes.map((l) => (l.prix < 0 ? '-' : '+')).join('')
 function rassembler(lectures) {
   const entete = lireEntetes(lectures)
+  const [[nbLignes] = [null]] = voter(lectures.map((t) => t.nbLignes).filter(Boolean))
   const [[total, voix] = [null], [, suivante] = []] = voter(lectures.flatMap((t) => [t.total, t.paye]).filter(Number.isInteger))
-  return voter(lectures.map((t) => t.lignes.length)).map(([n]) => {
-    const semblables = lectures.filter((t) => t.lignes.length === n)
+  return voter(lectures.map(forme)).map(([f]) => {
+    const semblables = lectures.filter((t) => forme(t) === f)
     const [[nbArticles] = [null]] = voter([...semblables, ...lectures].map((t) => t.nbArticles).filter(Number.isInteger))
     const lignes = semblables[0].lignes.map((l, i) => {
       const lues = semblables.map((t) => t.lignes[i])
-      // Sur « 2 X 1.50 = 3.00 », le prix est lu deux fois : deux voix.
-      const valeurs = voter(lues.flatMap((x) => [x.prix, ...(x.quantite > 1 ? [x.unitaire ?? x.prix] : [])].map((p) => `${x.quantite}|${p}`)))
+      // Sur « 2 X 1.50 = 3.00 », le prix est lu deux fois : deux voix. sur : prix × quantité redonne le montant imprimé.
+      const valeurs = voter(lues.flatMap((x) => [x.prix, ...(x.quantite > 1 ? [x.unitaire ?? x.prix] : []), ...(x.sur ? [x.prix, x.prix] : [])].map((p) => `${x.quantite}|${p}`)))
         .map(([v, voix]) => ({ quantite: +v.split('|')[0], prix: +v.split('|')[1], voix }))
-      return { ligne: { ...l, unitaire: undefined, poids: undefined, kilo: undefined, texte: plusSur(lues.map((x) => x.texte)), variantes: [...new Set(lues.map((x) => x.texte))] }, valeurs, lues }
+      return { ligne: { ...l, unitaire: undefined, sur: undefined, poids: undefined, kilo: undefined, texte: plusSur(lues.map((x) => x.texte)), variantes: [...new Set(lues.map((x) => x.texte))] }, valeurs, lues }
     })
-    return { base: { ...entete, total, nbArticles, exact: false }, lignes, totalSur: voix !== suivante }
+    return { base: { ...entete, total, nbArticles, nbLignes, exact: false }, lignes, totalSur: voix !== suivante }
   })
 }
-const composer = ({ base, lignes }, choix) => ({
-  ...base,
-  lignes: lignes.map(({ ligne, valeurs, lues }, i) => {
+const composer = ({ base: { nbLignes, ...base }, lignes }, choix) => {
+  const choisies = lignes.map(({ ligne, valeurs, lues }, i) => {
     const { quantite, prix } = valeurs[choix[i]]
     const pesees = lues.map((x) => pesee({ ...x, prix }))
     return { ...ligne, quantite, prix, ...pesees.find((x) => x.kilo), ...(valeurs.length > 1 && { doute: true }) } // l'écran la montre à vérifier
-  }),
-})
+  })
+  return { ...base, ...(nbLignes && { nbArticles: compterArticles(choisies, nbLignes) }), lignes: choisies }
+}
 
 // Aucune lecture ne tombe juste, mais l'OCR ne se trompe pas au même endroit à chaque fois.
 // Prend sur chaque ligne la valeur la plus lue ; à égalité, celles qui retrouvent le total, s'il n'y a qu'une solution. Sinon null.

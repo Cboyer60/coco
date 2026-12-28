@@ -40,7 +40,42 @@ const MODELES = [
     tva: /(\d+[.,]\s?\d{2})\D{1,4}(\d+[.,]\s?\d{2})\D{1,4}(\d+[.,]\s?\d{2})\D*$/,
     caisse: /Ticket\s+vente\s+(\d+)/i,
   },
+  {
+    enseigne: 'Lidl',
+    nom: /(?:^|[^A-Za-z])L[^\sA-Z]?DE?L(?![A-Za-z])|lidl/, // le logo est lu « LeDL », « L$DL »
+    signature: /\bP.{0,2}U.{0,2}EUR\b/,
+    ville: /(?:^|\s)[FP]R\S{5}\s?(\p{L}.+)$/u, // « FR60000VILLE », même avec le code postal illisible
+    lire: lireLidl,
+    fin: /\bNom\S{0,4}.?de\s+\S{5,7}\s*:|\bpayer\b|[ée]ligible|\bCarte\b/i,
+    nbLignes: /\bNom\S{0,4}.?de\s+\S{5,7}\s*:?\s*(\d+)/i, // le nombre d'articles n'est pas imprimé
+    net: new RegExp(`\\bpayer\\b.*?\\s${PRIX}$`, 'i'),
+    carte: new RegExp(`\\bCarte\\b.*?\\s${PRIX}$`, 'i'),
+    tva: /%\D{0,3}(\d+[.,]\s?\d{2})\D{1,4}(\d+[.,]\s?\d{2})\D{1,4}(\d+[.,]\s?\d{2})\D*$/,
+    // Date, heure et numéro sont sous le code-barres.
+    pied: true,
+    date: /\b(\d{2})\.(\d{2})\.(\d{2})\s+\d{2}:\d{2}/,
+    heure: /\b\d{2}\.\d{2}\.\d{2}\s+(\d{2}:\d{2})/,
+    caisse: /\b(\d{6})\/\d{2}\/\d/,
+  },
 ]
+// « Compote 1,19 4 4,76 A T » : prix unitaire, quantité, montant. Le montant, collé à ses codes, se lit mal (« 476AT ») :
+// on compte prix × quantité, et le total du ticket tranche.
+function lireLidl(l) {
+  const remise = l.match(/(Rab\S{2,4}(?:\s+\d+\s?%)?|Prix en baisse|Remise|R[ée]duction)\D*?(\d+[.,]\s?\d{2})(?!.*\d)/i) ?? l.match(/^(.*?\S)\s+-\s?(\d+[.,]\s?\d{2})\D*$/)
+  if (remise) return { texte: nettoyer(remise[1]), quantite: 1, prix: -cents(remise[2]) }
+  const a = l.match(/^(.*?\p{L}{2}.*?)[^\p{L}\d]*?(\d{1,3}[.,]\s?\d{2})\d?(?:\s+(\d{1,2})[.,]?(?=\s|$))?(?:\s|$)/u)
+  if (!a) return null
+  // Le décor à gauche du ticket s'ajoute au nom : « “A Compote ». Un nom commence par un mot ou par un nombre.
+  const texte = a[1].replace(/^(?:(?!\p{Lu}[\p{Ll}.]|\p{Lu}{2})\S{1,4}\s+)*(?!\d+\s|\p{Lu}[\p{Ll}.]|\p{Lu}{2})\S{1,4}\s+(?=[\p{Lu}\d])/u, '').replace(/[^\p{L}\d.)%]+$/u, '')
+  const [quantite, prix] = [+a[3] || 1, cents(a[2])]
+  const montant = l.slice(a[0].length).replace(/[\s.,]/g, '') // « 476AT » vaut bien 4 × 1,19
+  return { texte: nettoyer(texte), quantite, prix, ...(montant.startsWith(quantite * prix) && { sur: true }) }
+}
+// Sans nombre d'articles imprimé : la somme des quantités, si aucune ligne ne manque.
+export const compterArticles = (lignes, nbLignes) => {
+  const produits = lignes.filter((l) => l.prix >= 0)
+  return produits.length === nbLignes ? produits.reduce((s, l) => s + l.quantite, 0) : null
+}
 // Si le total est illisible, on s'arrête quand même avant la partie paiement.
 const PAIEMENT = /^(CB\b|CARTE\b|Bon d.achat|Bon imm[ée]diat|Reste [àa] payer|ESPECES\b|CHEQUE|TICKET RESTAURANT|DEBIT\b|MONTANT)/i
 const MOIS = ['jan', 'fev', 'mar', 'avr', 'mai', 'juin', 'juil', 'aou', 'sep', 'oct', 'nov', 'dec']
@@ -65,26 +100,28 @@ function lireDate(texte) {
 }
 
 function lireEntete(lignes, toutes) {
-  const i = lignes.findIndex((l) => /^Caisse\b|\bCaisse\s+\d+$|\bDescription\b|^T\s+\S{2}\s+D/i.test(l))
+  const i = lignes.findIndex((l) => /^Caisse\b|\bCaisse\s+\d+$|\bDescription\b|^T\s+\S{2}\s+D|\bP.{0,2}U.{0,2}EUR\b/i.test(l))
   const tete = lignes.slice(0, i < 0 ? 10 : i + 2)
   // En-tête illisible : le nom revient souvent en bas (site, carte de fidélité). Pas dans un article : « AUCHAN PUREE ».
   const nomme = (ou) => MODELES.find((m) => ou.some((l) => m.nom.test(l)))
   const modele = nomme(tete) ?? nomme(toutes.filter((l) => !ARTICLE.test(l)))
   const enseigne = modele?.enseigne ?? ''
-  const caisse = tete.join('\n').match((modele ?? MODELES[0]).caisse)
-  const noms = tete.filter((l) => modele?.nom.test(l) && !/www|\.\s?fr\b/i.test(l) && !ARTICLE.test(l))
+  const infos = (modele?.pied ? toutes : tete).join('\n')
+  const caisse = infos.match((modele ?? MODELES[0]).caisse)
+  const noms = modele?.ville ? [] : tete.filter((l) => modele?.nom.test(l) && !/www|\.\s?fr\b/i.test(l) && !ARTICLE.test(l))
   // Le logo est lu « E.Leclerc (®) » : seul un reste avec un vrai mot est une ville.
   let ville = noms.map((l) => l.replace(new RegExp(`^.*?(?:${modele.nom.source})`, 'i'), '').replace(/E\.\s?LECLERC/gi, '').trim()).find((v) => /\p{L}{2}/u.test(v))
+  if (modele?.ville) ville = tete.map((l) => l.match(modele.ville)?.[1].replace(/\./g, ' ').replace(/[^\p{L}]+$/u, '')).find(Boolean)
   ville ??= tete.map((l) => l.match(/(?:^|\s)(?!00)\d{5}\s+(\p{L}.+)$/u)?.[1]).find(Boolean) // un code postal, pas la fin d'un Siret : « 00020 - NAF »
   ville = (ville ?? '').toLowerCase().replace(/(^|[\s'’-])(\p{L})/gu, (_, a, b) => a + b.toUpperCase())
   return {
     debut: i + 1,
-    modele: modele ?? MODELES.find((m) => m.signature && toutes.some((l) => m.nombre.test(l) || m.signature.test(l))), // sans nommer l'enseigne
+    modele: modele ?? MODELES.find((m) => m.signature && toutes.some((l) => m.nombre?.test(l) || m.signature.test(l))), // sans nommer l'enseigne
     enseigne,
     ville, // lue même sans le nom du magasin : une autre lecture peut le donner
     magasin: modele ? [enseigne, ville, /^Caisse\s+Drive\b/im.test(tete.join('\n')) && 'Drive'].filter(Boolean).join(' ') : '',
-    date: lireDate(tete.join('\n')),
-    heure: tete.join('\n').match(/20\d{2}\s+(?:à\s+)?(\d{2}:\d{2})\b/)?.[1] ?? '',
+    date: lireDate(modele?.date ? infos.match(modele.date)?.slice(1).join('/') ?? '' : infos),
+    heure: infos.match(modele?.heure ?? /20\d{2}\s+(?:à\s+)?(\d{2}:\d{2})\b/)?.[1] ?? '',
     caisse: caisse?.slice(1).join('-') ?? '',
   }
 }
@@ -121,6 +158,11 @@ export function lireTicket(pages) {
       if (/^(>>|»)/.test(l)) {
         attente = null
         rayon = nettoyer(l)
+        continue
+      }
+      if (modele.lire) {
+        const lue = modele.lire(l)
+        if (lue) lignes.push(lue)
         continue
       }
       let ligne
@@ -166,11 +208,13 @@ export function lireTicket(pages) {
   const chercher = (motif) => motif && textes.flat().map((l) => l.match(motif)).find(Boolean)?.[1]
   const paiement = chercher(modele.carte)
   // Hors taxe + TVA = montant payé : la ligne se vérifie toute seule. Une ligne par taux.
-  const taux = modele.tva ? textes.flat().flatMap((l) => [l.match(modele.tva)?.slice(1).map(cents)]).filter((t) => t && t[0] + t[1] === t[2]) : []
-  const parTva = taux.reduce((s, t) => s + t[2], 0)
+  const taux = modele.tva ? textes.flat().flatMap((l) => [l.match(modele.tva)?.slice(1).map(cents)]).map((t) => t?.sort((a, b) => b - a)).filter((t) => t && t[0] === t[1] + t[2]) : [] // du plus grand au plus petit : TTC, HT, TVA
+  const parTva = taux.reduce((s, t) => s + t[0], 0)
   nbArticles ??= +chercher(modele.nombre) || null
   const net = chercher(modele.net)
   if (net) total = cents(net)
-  total ??= paiement ? null : parTva || null
-  return { ...entete, total, nbArticles, lignes, ...(paiement && { paye: cents(paiement) }) }
+  total ??= parTva || null
+  const nbLignes = +chercher(modele.nbLignes) || null
+  if (nbLignes) nbArticles = compterArticles(lignes, nbLignes)
+  return { ...entete, total, nbArticles, lignes, ...(nbLignes && { nbLignes }), ...(paiement && { paye: cents(paiement) }) }
 }

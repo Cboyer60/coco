@@ -79,3 +79,9 @@ it("prend l'année la plus récente quand les lectures se contredisent, et deman
   const hier = new Date(Date.now() - 864e5).toISOString().slice(0, 10)
   expect(lireEntetes([hier, hier].map(lire))).toMatchObject({ date: hier, dateDoute: false })
 })
+it('ne mélange pas une lecture où une remise est sautée', () => {
+  const bonne = t(900, 500, -100, 300, 200)
+  const decalee = t(900, 500, 300, 200, -100) // autant de lignes, pas aux mêmes places
+  expect(prix(plusProbable([bonne, bonne, decalee]))).toEqual([500, -100, 300, 200])
+  expect(plusProbable([bonne, bonne, decalee]).lignes.some((l) => l.doute)).toBe(false)
+})

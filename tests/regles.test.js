@@ -273,3 +273,44 @@ D 5,5% 7,82 € 0,43 € 8,25 €`])
   expect(t.lignes).toHaveLength(1)
   expect(t.total).toBe(825)
 })
+
+const LIDL = `~ LeDL
+Avenue du Test
+FR95000LA VILLE.EN TEST
+Ticket de vente
+Article P.U.EUR Qté EUR
+54 Gaufre test T5 / 4,00 1 4,00 À
+Rabais 20% -0,80
+“A Compote pom. test 1,10 4 440AT
+À Tarte test 5,00 GG AT
+Prix en baisse -1,00
+Lait UHT 1L “1,05 2 2,10 A T
+Nombre de lignes: 4
+A payer 13,70
+12,99 HT
+Total éligible TR (T) : 9,10
+Carte 13,70
+TVA Taux MONT.TTC MONT.TVA TOTAL HT
+A 5,5 % 13,70 0,71 12,99
+Total Promotion 1,80
+4200 123456/01/09/01 02.01.26 10:11:12
+GKR12.08.10.01-SP03
+Disponibles sur lidl.fr`
+
+it('lit un ticket Lidl : prix unitaire et quantité, rabais, date en bas', () => {
+  const t = lireTicket([LIDL])
+  expect(t).toMatchObject({ enseigne: 'Lidl', magasin: 'Lidl La Ville En Test', date: '2026-01-02', heure: '10:11', caisse: '123456', total: 1370, paye: 1370, nbArticles: 8 })
+  expect(t.lignes.map((l) => [l.texte, l.quantite, l.prix])).toEqual([
+    ['54 Gaufre test T5', 1, 400], ['Rabais 20%', 1, -80], ['Compote pom. test', 4, 110], ['Tarte test', 1, 500], ['Prix en baisse', 1, -100], ['Lait UHT 1L', 2, 105],
+  ])
+  expect(controler(t).ok).toBe(true)
+})
+
+it("ne compte pas les articles d'un ticket Lidl s'il manque une ligne", () => {
+  expect(lireTicket([LIDL.replace(/À Tarte.*\n/, '')])).toMatchObject({ nbArticles: null, nbLignes: 4 })
+})
+
+it('reconnaît une ligne Lidl sûre : prix × quantité redonne le montant, même collé à ses codes', () => {
+  const [a, b, c] = lireTicket([LIDL]).lignes.filter((l) => l.prix > 0)
+  expect([a.sur, b.sur, c.sur]).toEqual([true, true, undefined])
+})
