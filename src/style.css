@@ -183,7 +183,9 @@ p.a-verifier { padding: .6rem .8rem; border-radius: 8px; }
 .propositions { margin-top: .4rem; border: 1px solid var(--trait); border-radius: 12px; background: var(--carte); overflow: hidden; }
 .propositions button { width: 100%; min-height: 48px; justify-content: space-between; gap: 1rem; border: 0; border-radius: 0; text-align: left; }
 .propositions li + li { border-top: 1px solid var(--trait); }
-.tickets li { display: grid; grid-template-columns: 1fr auto auto; gap: .8rem; align-items: center; padding: .5rem 0; border-top: 1px solid var(--trait); }
+.voir { display: flex; justify-content: space-between; align-items: center; gap: .8rem; min-width: 0; padding: .4rem 0; border: 0; background: none; text-align: left; }
+.voir small { display: block; }
+.tickets li { display: grid; grid-template-columns: 1fr auto; gap: .8rem; align-items: center; padding: .5rem 0; border-top: 1px solid var(--trait); }
 
 @media (max-width: 34rem) {
   .lignes li { grid-template-columns: 3.2rem auto 5.2rem 1fr 44px; padding: .6rem 0; }

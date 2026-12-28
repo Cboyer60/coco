@@ -2,9 +2,11 @@
 import { onMounted, ref } from 'vue'
 import { euros, jour } from '../controle.js'
 import { oublierLus } from '../dossier.js'
-import { db, exporter, importerCorrespondances, nomBrut, restaurer, supprimerTicket } from '../db.js'
+import Fermer from './Fermer.vue'
+import { db, exporter, importerCorrespondances, lignesDe, nomBrut, normaliser, restaurer, supprimerTicket } from '../db.js'
 
 const tickets = ref([])
+const ouvert = ref(null) // ticket affiché en détail, avec ses lignes
 const message = ref('')
 const derniere = ref(localStorage.getItem('sauvegarde')) // date de la dernière demande
 const bruts = ref([]) // produits qui portent encore leur nom de ticket
@@ -67,6 +69,7 @@ async function importer(e) {
   }
   await charger()
 }
+const ouvrir = async (t) => { ouvert.value = { ...t, lignes: await lignesDe(t.id) } }
 async function supprimer(t) {
   if (!confirm(`Supprimer le ticket ${t.magasin} du ${jour(t.date)} ? Ses prix quitteront l'historique.`)) return
   await supprimerTicket(t.id)
@@ -102,11 +105,32 @@ async function supprimer(t) {
     <p v-if="!tickets.length" class="discret">Aucun ticket.</p>
     <ul class="tickets">
       <li v-for="t in tickets" :key="t.id">
-        <span class="nom">{{ t.magasin }}<small> · {{ jour(t.date) }}</small></span>
-        <span class="nombre">{{ euros(t.total) }} €</span>
+        <button class="voir" aria-haspopup="dialog" @click="ouvrir(t)">
+          <span class="nom">{{ t.magasin }}<small>{{ jour(t.date) }}, {{ t.nbArticles }} article{{ t.nbArticles > 1 ? 's' : '' }}</small></span>
+          <span class="nombre">{{ euros(t.total) }} €</span>
+        </button>
         <button :aria-label="`Supprimer le ticket ${t.magasin} du ${jour(t.date)}`" @click="supprimer(t)">Supprimer</button>
       </li>
     </ul>
+    <dialog v-if="ouvert" class="fenetre" aria-labelledby="titre-ticket" @vue:mounted="({ el }) => el.showModal()" @close="ouvert = null" @click.self="$event.target.close()">
+      <div>
+        <header class="titre">
+          <h2 id="titre-ticket">{{ ouvert.magasin }}</h2>
+          <Fermer @click="$event.target.closest('dialog').close()" />
+        </header>
+        <p>{{ jour(ouvert.date) }}{{ ouvert.heure && ` à ${ouvert.heure}` }}{{ ouvert.caisse && ` · caisse ${ouvert.caisse}` }}</p>
+        <ul class="doublons">
+          <li v-for="l in ouvert.lignes" :key="l.id">
+            <span>{{ l.nom }}
+              <small v-if="l.quantite > 1">{{ l.quantite }} × {{ euros(l.prix) }} €</small>
+              <small v-if="l.lu && normaliser(l.lu) !== normaliser(l.nom)">Sur le ticket : {{ l.lu }}</small>
+            </span>
+            <span class="nombre">{{ euros(l.quantite * l.prix) }} €</span>
+          </li>
+          <li><b>Total, {{ ouvert.nbArticles }} article{{ ouvert.nbArticles > 1 ? 's' : '' }}</b><b class="nombre">{{ euros(ouvert.total) }} €</b></li>
+        </ul>
+      </div>
+    </dialog>
     <p class="discret">
       Noms et valeurs nutritionnelles des produits scannés : <a href="https://fr.openfoodfacts.org" target="_blank" rel="noopener">Open Food Facts</a>, sous licence <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener">ODbL</a>. Extrait gardé dans l'appli : rien n'est envoyé quand tu scannes.
     </p>

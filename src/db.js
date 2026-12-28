@@ -84,6 +84,13 @@ export const supprimerTicket = (id) =>
     await db.tickets.delete(id)
   })
 
+// Articles d'un ticket, dans l'ordre imprimé, sous leur nom actuel. Une remise n'a pas de produit.
+export async function lignesDe(ticketId) {
+  const lignes = await db.lignes.where('ticketId').equals(ticketId).sortBy('id')
+  const produits = await db.produits.bulkGet(lignes.map((l) => l.produitId ?? -1))
+  return lignes.map((l, i) => ({ ...l, nom: produits[i]?.nom ?? (l.lu || 'Remise') }))
+}
+
 // Produits achetés au moins une fois, avec leurs achats du plus récent au plus ancien.
 export async function produitsAvecAchats() {
   const [tickets, lignes, produits] = await Promise.all([db.tickets.toArray(), db.lignes.toArray(), db.produits.toArray()])

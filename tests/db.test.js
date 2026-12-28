@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto'
 import { beforeEach, expect, it } from 'vitest'
-import { classer, codesDe, db, dejaImporte, enregistrerTicket, exporter, fusionner, importerCorrespondances, meilleurPrix, mouvements, nommer, normaliser, noterReleve, produitsAvecAchats, relierCode, renommer, restaurer, retirerReleve, supprimerTicket, tousLesPrix } from '../src/db.js'
+import { classer, codesDe, db, dejaImporte, enregistrerTicket, exporter, fusionner, importerCorrespondances, lignesDe, meilleurPrix, mouvements, nommer, normaliser, noterReleve, produitsAvecAchats, relierCode, renommer, restaurer, retirerReleve, supprimerTicket, tousLesPrix } from '../src/db.js'
 
 let n = 0
 const ticket = (date, magasin, ...lignes) => ({
@@ -228,4 +228,11 @@ it('importe des noms lisibles, sans toucher aux noms choisis ni mélanger deux p
   ])
   expect(produits[0].achats).toHaveLength(2)
   await expect(importerCorrespondances(JSON.stringify({ application: 'tickets', correspondances: {}, noms: { LAIT: 3 } }))).rejects.toThrow('correspondances')
+})
+
+it("donne le détail d'un ticket : ordre imprimé, nom corrigé, remise", async () => {
+  const id = await importer(ticket('2026-01-01', 'A', ['ZESTE', 100, 2], ['AIL', 50], ['REMISE AIL', -10]))
+  await importer(ticket('2026-01-02', 'A', ['AUTRE', 300]))
+  await renommer((await db.produits.where('cle').equals('ZESTE').first()).id, 'Zeste de citron')
+  expect((await lignesDe(id)).map((l) => [l.nom, l.lu, l.quantite, l.prix])).toEqual([['Zeste de citron', 'ZESTE', 2, 100], ['AIL', 'AIL', 1, 50], ['REMISE AIL', 'REMISE AIL', 1, -10]])
 })
