@@ -3,7 +3,7 @@ import { controler, pesee } from '../controle.js'
 const MAX = 16 // combinaisons essayées : au-delà, l'une d'elles peut tomber juste par hasard
 
 // Nombre de lettres à changer pour passer de a à b.
-function distance(a, b) {
+export function distance(a, b) {
   let avant = Array.from({ length: b.length + 1 }, (_, j) => j)
   for (let i = 1; i <= a.length; i++) {
     const rang = [i]

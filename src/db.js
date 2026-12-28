@@ -1,6 +1,7 @@
 import { lireCode } from './code.js'
 import Dexie from 'dexie'
 import { controler, lotDe, pesee } from './controle.js'
+import { distance } from './lecture/recouper.js'
 import { rayonDe } from './rayons.js'
 
 export const db = new Dexie('tickets')
@@ -31,6 +32,20 @@ function presque(a, b) {
   return ecarts.length <= a.length / 16 && !ecarts.some((e) => /[\dO]/.test(e)) // O : normaliser y range aussi les zéros
 }
 
+// Nom trop abîmé pour être reconnu d'office : le produit déjà acheté qui lui ressemble le plus, s'il est seul en tête. À valider à l'écran.
+// Un poids ou une contenance doit se retrouver tel quel : 100G et 400G sont deux produits.
+function ressemblant(cle, connues) {
+  const notes = new Map()
+  for (const x of connues) {
+    if ((x.cle.match(/[\dO]*\d[\dO]*/g) ?? []).some((n) => !cle.includes(n))) continue
+    const longueur = x.cle.length - x.cle.indexOf('|') - 1
+    const d = distance(x.cle, cle)
+    if (longueur >= 6 && d <= longueur / 4) notes.set(x.produitId, Math.min(d, notes.get(x.produitId) ?? d))
+  }
+  const [premier, second] = [...notes].sort((a, b) => a[1] - b[1])
+  return premier && premier[1] !== second?.[1] ? premier[0] : null
+}
+
 // Prépare un ticket lu : garde le texte de l'OCR et propose le nom déjà connu.
 export async function nommer(t) {
   const connues = t.exact ? [] : await db.correspondances.where('cle').startsWith(`${t.enseigne}|`).toArray()
@@ -41,7 +56,9 @@ export async function nommer(t) {
       const proches = connues.filter((x) => presque(x.cle, cle))
       if (new Set(proches.map((x) => x.produitId)).size === 1) c = proches[0]
     }
-    return { ...l, lu: l.texte, texte: (c && (await db.produits.get(c.produitId))?.nom) || l.texte }
+    const proche = !c && ressemblant(cle, connues)
+    const propose = proche && (await db.produits.get(proche))?.nom
+    return { ...l, ...(propose && { propose }), lu: l.texte, texte: (c && (await db.produits.get(c.produitId))?.nom) || l.texte }
   }))
   // « Leclerc Chamely » : un magasin déjà connu, à une lettre près.
   const magasins = t.exact ? [] : (await db.tickets.toArray()).map((x) => x.magasin)

@@ -274,3 +274,15 @@ it('suit le prix au kilo d\'un produit pesé, pas son montant', async () => {
   await peser('2026-01-04', 1000, 220, 220)
   expect(mouvements(await produitsConnus()).hausses[0].ecart).toBe(20)
 })
+
+it('propose un produit déjà acheté quand le nom lu est trop abîmé, sans le remplacer', async () => {
+  await importer(ticket('2026-01-01', 'A', ['SALADE VERTE KILO', 129], ['PLAT TEST 100G', 200]))
+  const lire = async (...noms) => (await nommer(ticket('2026-01-08', 'A', ...noms.map((x) => [x, 100])))).lignes
+  const [salade, plat, autre] = await lire('3ALADE XERTE KILO', 'PLAT TEST 400G', 'AUTRE CHOSE')
+  expect(salade).toMatchObject({ texte: '3ALADE XERTE KILO', propose: 'SALADE VERTE KILO' })
+  expect([plat.propose, autre.propose]).toEqual([undefined, undefined])
+  // Validé une fois, il est reconnu ensuite.
+  await enregistrerTicket({ ...ticket('2026-01-08', 'A', ['', 129]), lignes: [{ ...salade, prix: 129, texte: salade.propose }] })
+  expect((await lire('3ALADE XERTE KILO'))[0].texte).toBe('SALADE VERTE KILO')
+  expect(await db.produits.count()).toBe(2)
+})

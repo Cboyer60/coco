@@ -15,6 +15,7 @@ export async function installer() {
 
 export const nouvelleVersion = shallowRef(false)
 const sw = navigator.serviceWorker // absent hors HTTPS
+if (sw) caches.open('attend') // repère lu par partage.js : cette version sait attendre « Mettre à jour »
 let demandee = false
 let dejaInstallee = !!sw?.controller
 sw?.addEventListener('controllerchange', () => {

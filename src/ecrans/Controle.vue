@@ -84,6 +84,7 @@ async function enregistrer() {
         <input :value="euros(l.prix)" inputmode="decimal" class="nombre" :class="{ 'a-verifier': l.doute }" :aria-label="`Prix unitaire${l.doute ? ' à vérifier' : ''}, ${l.texte}`" @change="prix(l, 'prix', $event)" />
         <span class="nombre montant">{{ euros(l.quantite * l.prix) }}</span>
         <button type="button" class="retirer" :aria-label="`Retirer ${l.texte}`" @click="retirer(i)">×</button>
+        <button v-if="l.propose && l.texte === l.lu" type="button" class="propose" @click="l.texte = l.propose">C'est « {{ l.propose }} » ?</button>
       </li>
       </template>
     </ul>
