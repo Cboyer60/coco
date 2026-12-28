@@ -45,7 +45,7 @@ const NOMS = [
   ['Surgelés', /\bSURG|\bFRITES?\b|\bPANES?\b|POMMES QUARTIERS|^LA NOISETTE|BROCOLI CUIT|POIREAU CREME|CREPES FROMAGE|BOULETTE/],
   ['Épicerie sucrée', /TARTINER|NUTELLA|LANVIN|KINDER|CHOCO|\bCREPES?\b|FLOCON|PRUNEAU|GALETTE|CEREALE|CONFITURE|BISCUIT|\bSUCRE\b|FARINE|BRIOCHE|\bMIEL\b|\bCAFE\b|ACIDUL|PUREE FRUIT|BONBON/],
   ['Boissons', /\bEAU\b|\bPEPSI|\bCOCA|\bJUS\b|\bPJ\b|HEPAR|\bEVIAN|BOISSON|\bSIROP|\bBIERE|\bVIN\b/],
-  ['Épicerie salée', /\bSCE\b|SAUCE|VELOUTE|SOUPE|KNORR|\bSOBA\b|VINAIG|MOUTARDE|COUSCOUS|LENTILLE|\b1\/2\b|FARFALLE|SERPENTINI|TAGLIATELLE|SPAGHETTI|\bPENNE|TORSETTE|SARDINE|\bMAQU|\bRIZ\b|\bHUILE\b|CHIPS|CURLY|EPEAUTRE/],
+  ['Épicerie salée', /\bSCE\b|SAUCE|VELOUTE|SOUPE|KNORR|\bSOBA\b|VINAIG|MOUTARDE|COUSCOUS|LENTILLE|\b1\/2\b|FARFALLE|SERPENTINI|TAGLIATELLE|SPAGHETTI|\bPENNE|TORSETTE|SARDINE|\bMAQU|\bRIZ\b|\bPATES\b|\bHUILE\b|CHIPS|CURLY|EPEAUTRE/],
   ['Boulangerie', /\bPAINS?\b|BAGUET/],
   ['Charcuterie et traiteur', /^BLC\b|JAMBON|LARDON|SAUCISSON|GNOCCHI|TORTELLINI|PIEMONTAISE|\bPASTA\b|RADIATORI|RAVIOLI|FLAMMEKUECHE|GIRASOLI/],
   ['Viandes et poissons', /EMINCE|ESCALOPE|STEAK|BAVETTE|VIANDE|POULET|\bBOEUF\b|\bPORC\b|\bDINDE\b|\bFLT\b|SAUMON|\bCOLIN\b|\bTHON\b/],
@@ -54,7 +54,7 @@ const NOMS = [
   ['Maison et loisirs', /\bMOULE\b|^BTE\b|DOUDOUNE|THERMOMETRE|COMBINAISON|\bTOME\b|FICHI|AMPOULE|\bPILES?\b/],
 ]
 
-const simplifier = (s) => s.normalize('NFD').replace(/\p{M}/gu, '').toUpperCase()
+const simplifier = (s) => s.normalize('NFD').replace(/\p{M}/gu, '').toUpperCase().replaceAll('Œ', 'OE')
 const chercher = (regles, s) => regles.find(([, mots]) => mots.test(simplifier(s)))?.[0]
 
 // Rayon choisi à la main, sinon imprimé sur le ticket, sinon déduit du nom (devine: true).
@@ -63,6 +63,11 @@ export function rayonDe(nom, imprime = '', choisi = '') {
   const lu = chercher(TITRES, imprime)
   return lu ? { rayon: lu, devine: false } : { rayon: chercher(NOMS, nom) ?? 'À classer', devine: true }
 }
+
+// Rayons où l'on revient chaque semaine.
+export const QUOTIDIENS = new Set(['Fruits et légumes', 'Viandes et poissons', 'Charcuterie et traiteur', 'Crèmerie et frais', 'Boulangerie', 'Épicerie salée', 'Boissons'])
+const FETES = /BALLOTIN|CHOCOLAT|\bCHOC\b|KINDER|FERRERO|LINDT|LANVIN|BONBON|PAPILLOTE|\bNOEL\b|LUTIN|PAQUES|FOIE GRAS|CHAMPAGNE/
+export const occasionnel = ({ nom, ticket = '', rayon }) => rayon === 'Maison et loisirs' || FETES.test(simplifier(`${ticket} ${nom}`))
 
 // [rayon, produits] dans l'ordre d'affichage, sans les rayons vides.
 export const parRayon = (produits) =>

@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto'
 import { plusRecente } from '../src/controle.js'
 import { beforeEach, expect, it } from 'vitest'
-import { classer, codesDe, db, dejaImporte, enregistrerTicket, exporter, fixerLot, fusionner, importerCorrespondances, lignesDe, magasinsConnus, meilleurPrix, mouvements, nommer, normaliser, noterNouveau, noterReleve, produitsConnus, relierCode, renommer, renommerMagasin, restaurer, retirerReleve, supprimerTicket, tousLesPrix } from '../src/db.js'
+import { achetesSouvent, classer, codesDe, db, dejaImporte, enregistrerTicket, exporter, fixerLot, fusionner, importerCorrespondances, lignesDe, magasinsConnus, meilleurPrix, mouvements, nommer, normaliser, noterNouveau, noterReleve, produitsConnus, relierCode, renommer, renommerMagasin, restaurer, retirerReleve, supprimerTicket, tousLesPrix } from '../src/db.js'
 
 let n = 0
 const ticket = (date, magasin, ...lignes) => ({
@@ -334,4 +334,24 @@ it("ne devine pas la ville d'un ticket qui ne dit que l'enseigne", async () => {
   await importer(ticket('2026-01-01', 'Leclerc', ['X', 100]))
   await renommerMagasin('Leclerc', 'Leclerc Persan')
   expect((await nommer(ticket('2026-01-08', 'Leclerc', ['X', 100]))).magasin).toBe('Leclerc')
+})
+
+it('classe les achats fréquents sans le Drive, sauf si tout vient du Drive', async () => {
+  for (const jour of ['01', '02', '03']) await importer(ticket(`2026-01-${jour}`, 'Leclerc Persan Drive', ['LAIT', 100], ['RIZ', 200]))
+  const noms = async () => achetesSouvent(await produitsConnus()).map((p) => p.nom)
+  expect(await noms()).toEqual(['LAIT', 'RIZ'])
+  await importer(ticket('2026-01-04', 'Leclerc Persan', ['PAIN', 90], ['RIZ', 200]))
+  await importer(ticket('2026-01-05', 'Leclerc Persan', ['PAIN', 90]))
+  expect(await noms()).toEqual(['PAIN', 'RIZ'])
+})
+
+it('garde le quotidien et attend 3 mois pour un achat de fête', async () => {
+  const noms = async () => achetesSouvent(await produitsConnus()).map((p) => p.nom)
+  await importer(ticket('2026-11-24', 'Leclerc Persan', ['BALLOTIN LAIT', 876], ['BANANE', 100], ['POMME', 100], ['LESSIVE', 500], ['JAMBON', 300]))
+  expect(await noms()).toEqual(['BANANE', 'JAMBON', 'POMME', 'LESSIVE']) // les rayons alternent, puis l'entretien
+  await importer(ticket('2026-12-01', 'Leclerc Persan', ['BALLOTIN LAIT', 876]))
+  await importer(ticket('2026-12-24', 'Leclerc Persan', ['BALLOTIN LAIT', 876]))
+  expect(await noms()).not.toContain('BALLOTIN LAIT') // trois fois, mais sur deux mois : Noël
+  await importer(ticket('2027-01-24', 'Leclerc Persan', ['BALLOTIN LAIT', 876]))
+  expect((await noms())[0]).toBe('BALLOTIN LAIT')
 })

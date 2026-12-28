@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { euros } from '../controle.js'
-import { db, normaliser, produitsConnus } from '../db.js'
+import { achetesSouvent, db, normaliser, produitsConnus } from '../db.js'
 import { RAYONS, parRayon, rayonDe } from '../rayons.js'
 
 const emit = defineEmits(['ticket'])
@@ -32,7 +32,7 @@ const groupes = computed(() => parRayon(liste.value.filter((x) => !x.coche)
 const fois = (p) => new Set(p.achats.map((a) => a.ticketId)).size
 const dedans = computed(() => new Map(liste.value.filter((x) => !x.coche).map((x) => [x.produitId, x.quantite])))
 const parFrequence = computed(() => [...produits.value].sort((a, b) => fois(b) - fois(a)))
-const parHabitude = computed(() => parFrequence.value.filter((p) => p.achats.length && !dedans.value.has(p.id)))
+const parHabitude = computed(() => achetesSouvent(produits.value).filter((p) => !dedans.value.has(p.id)))
 const PAGE = 8
 const montres = ref(PAGE)
 const habituels = computed(() => parHabitude.value.slice(0, montres.value))

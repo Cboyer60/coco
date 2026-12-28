@@ -24,3 +24,5 @@ it('groupe dans l’ordre des rayons, sans rayon vide', () => {
   const p = (rayon) => ({ rayon })
   expect(parRayon([p('Boissons'), p('Surgelés'), p('Boissons')]).map(([r, l]) => [r, l.length])).toEqual([['Surgelés', 1], ['Boissons', 2]])
 })
+
+it.each(['Œufs', 'Pâtes'])('connaît le rayon de %s', (nom) => expect(rayonDe(nom).rayon).not.toBe('À classer'))

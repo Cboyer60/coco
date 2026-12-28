@@ -3,7 +3,7 @@ import Dexie from 'dexie'
 import { controler, lotDe, pesee } from './controle.js'
 import { distance } from './lecture/recouper.js'
 import { compterMots, reparer } from './mots.js'
-import { rayonDe } from './rayons.js'
+import { occasionnel, QUOTIDIENS, rayonDe } from './rayons.js'
 
 export const db = new Dexie('tickets')
 db.version(1).stores({
@@ -240,6 +240,28 @@ export const renommerMagasin = (ancien, saisi) =>
       p.releves = releves.filter((r, i) => releves.findIndex((x) => memeReleve(x, r)) === i) // un seul par magasin et par jour
     })
   })
+
+// Produits du quotidien : achetés le plus souvent en magasin, une commande Drive ne dit pas ce qu'on prend en rayon.
+// Un achat de fête ou d'équipement attend d'être revenu sur 3 mois différents. Celui qui n'achète qu'au Drive garde tous ses produits.
+export function achetesSouvent(produits) {
+  const enMagasin = (a) => !/\bdrive\b/i.test(a.magasin)
+  const garder = produits.some((p) => p.achats.some(enMagasin)) ? enMagasin : () => true
+  const compter = (achats, champ) => new Set(achats.map(champ)).size
+  const rangs = new Map()
+  return produits
+    .map((p) => ({ p, achats: p.achats.filter(garder) }))
+    .filter(({ p, achats }) => achats.length && (!occasionnel(p) || compter(achats, (a) => a.date.slice(0, 7)) >= 3))
+    .map((x) => ({ ...x, fois: compter(x.achats, (a) => a.ticketId), tous: compter(x.p.achats, (a) => a.ticketId) }))
+    .sort((a, b) => b.fois - a.fois || b.tous - a.tous || b.achats[0].date.localeCompare(a.achats[0].date))
+    // À égalité, un produit de chaque rayon à tour de rôle, sinon un seul rayon remplit l'écran.
+    .map((x) => {
+      const cle = `${x.fois}|${x.p.rayon}`
+      rangs.set(cle, (rangs.get(cle) ?? 0) + 1)
+      return { ...x, rang: rangs.get(cle) }
+    })
+    .sort((a, b) => b.fois - a.fois || QUOTIDIENS.has(b.p.rayon) - QUOTIDIENS.has(a.p.rayon) || a.rang - b.rang)
+    .map((x) => x.p)
+}
 
 export const renommer = (id, nom) => db.produits.update(id, { nom: nom.trim(), cle: normaliser(nom) })
 
