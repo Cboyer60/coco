@@ -3,7 +3,7 @@ import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { controler, euros, jour } from '../controle.js'
 import { dejaImporte, enregistrerTicket, nommer, supprimerTicket } from '../db.js'
 import { autoriser, choisirDossier, dossierConnu, marquerLus, nouveauxPdf } from '../dossier.js'
-import { recouper } from '../lecture/recouper.js'
+import { plusProbable, recouper } from '../lecture/recouper.js'
 import { lireTicket } from '../lecture/regles.js'
 import { fichiersPartages } from '../partage.js'
 import Appareil from './Appareil.vue'
@@ -24,26 +24,22 @@ const messages = ref([])
 let numero = 0
 const prises = ref([]) // photos du ticket en cours, de haut en bas
 
-// Le contrôle dit si la lecture est juste : sinon, on relit avec un autre réglage, on recoupe, et à défaut on garde la moins fausse.
+// Le contrôle dit si la lecture est juste : sinon, on relit avec un autre réglage, on recoupe, et à défaut on garde le plus probable.
 // lirePages reçoit de quoi convertir l'avancement d'une lecture en avancement du ticket.
 async function lire(reglages, lirePages, abandonner = () => false) {
-  let meilleur
   const lectures = []
   for (const [essai, reglage] of reglages.entries()) {
     // La première lecture suffit le plus souvent : elle remplit 80 % de la barre, les relectures se partagent le reste.
     const part = (x) => (essai ? 0.8 + (0.2 * (essai - 1 + x)) / (reglages.length - 1) : 0.8 * x)
     const { textes, exact } = await lirePages(reglage, essai ? ', vérification' : '', part)
     const ticket = { ...lireTicket(textes), exact }
-    const { ok, ecart } = controler(ticket)
-    const faute = ok ? -1 : ticket.enseigne && ticket.total !== null ? Math.abs(ecart) : Infinity
-    if (!meilleur || faute < meilleur.faute) meilleur = { ticket, faute }
-    if ((ok && !essai) || abandonner(ticket)) break
+    const { ok } = controler(ticket)
+    if ((ok && !essai) || abandonner(ticket)) return ticket
     lectures.push(ticket)
     const recoupe = recouper(lectures) // même si le compte est bon : les noms y gagnent
-    if (recoupe) return recoupe
-    if (ok) break
+    if (recoupe || ok) return recoupe ?? ticket
   }
-  return meilleur.ticket
+  return plusProbable(lectures)
 }
 
 function choisir(evenement, enPhoto) {

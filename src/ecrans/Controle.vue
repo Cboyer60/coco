@@ -22,6 +22,7 @@ const ecart = computed(() => {
 function prix(objet, champ, evenement) {
   objet[champ] = centimes(evenement.target.value)
   evenement.target.value = euros(objet[champ])
+  objet.doute = false
 }
 function entier(objet, champ, evenement) {
   const n = Number(evenement.target.value)
@@ -59,6 +60,8 @@ async function enregistrer() {
 
     <p v-if="t.nbArticles" class="discret">{{ c.articles }} / {{ t.nbArticles }} articles lus</p>
 
+    <p v-if="t.lignes.some((l) => l.doute)" class="a-verifier">Prix en orange : mal lisibles sur la photo, compare-les au ticket.<template v-if="!c.ok"> Si la photo a bougé, mieux vaut la reprendre.</template></p>
+
     <details :open="!c.ok || null">
       <summary>Magasin, date et total</summary>
       <div class="entete">
@@ -76,7 +79,7 @@ async function enregistrer() {
         <input v-model="l.texte" :aria-label="`Nom de l'article ${i + 1}`" class="nom" />
         <input :value="l.quantite" inputmode="numeric" class="nombre quantite" :aria-label="`Quantité, ${l.texte}`" @change="entier(l, 'quantite', $event)" />
         <span aria-hidden="true">×</span>
-        <input :value="euros(l.prix)" inputmode="decimal" class="nombre" :aria-label="`Prix unitaire, ${l.texte}`" @change="prix(l, 'prix', $event)" />
+        <input :value="euros(l.prix)" inputmode="decimal" class="nombre" :class="{ 'a-verifier': l.doute }" :aria-label="`Prix unitaire${l.doute ? ' à vérifier' : ''}, ${l.texte}`" @change="prix(l, 'prix', $event)" />
         <span class="nombre montant">{{ euros(l.quantite * l.prix) }}</span>
         <button type="button" class="retirer" :aria-label="`Retirer ${l.texte}`" @click="retirer(i)">×</button>
       </li>

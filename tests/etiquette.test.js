@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vitest'
 
 // pdf.js demande un navigateur
 vi.mock('../src/lecture/pdf.js', () => ({ creerOcr: () => {} }))
-const { isolerChiffres, trouverPrix } = await import('../src/lecture/etiquette.js')
+const { isolerChiffres, trouverGrosPrix, trouverPrix } = await import('../src/lecture/etiquette.js')
 const mot = (t, x0, y0, l, h) => ({ t, x0, y0, x1: x0 + l, y1: y0 + h })
 
 it('prend le gros prix, pas le prix au kilo', () => {
@@ -27,4 +27,17 @@ it('isole les chiffres, clairs ou sombres, sans ce qui touche le bord', () => {
     bloc(27, 46, 3, 4); bloc(70, 0, 20, 6) // virgule, ligne du dessus
     expect(isolerChiffres(g, 100, 60).chiffres.map((z) => z.x0)).toEqual([10, 30, 45])
   }
+})
+
+it('repère un gros prix à sa forme : un grand chiffre puis deux petits', () => {
+  const z = (x0, y0, l, h) => ({ x0, y0, x1: x0 + l, y1: y0 + h })
+  const [un, deux] = [z(758, 360, 38, 97), z(700, 360, 45, 97)]
+  const euro = z(827, 363, 21, 29)
+  const bas = [z(827, 402, 31, 55), z(862, 402, 29, 55)]
+  const code = [0, 1, 2, 3, 4, 5].map((i) => z(320 + i * 16, 430, 12, 20)) // chiffres tous pareils
+  expect(trouverGrosPrix([...bas, euro, un, ...code])).toEqual([[un, ...bas]])
+  expect(trouverGrosPrix([un, deux, ...bas])[0]).toEqual([deux, un, ...bas])
+  const haut = bas.map((b) => ({ ...b, y0: 362, y1: 417 }))
+  expect(trouverGrosPrix([un, ...haut])).toEqual([[un, ...haut]])
+  expect(trouverGrosPrix([un, bas[0], ...code])).toEqual([])
 })

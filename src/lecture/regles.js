@@ -5,6 +5,7 @@ const ARTICLE = new RegExp(`^(.*?\\S)\\s+${PRIX}${FIN}`)
 // Le X des quantités est parfois lu %.
 const QUANTITE = new RegExp(`^(\\d+)\\s*[xX%]\\s*${PRIX}\\s*[€eE]?\\s+${PRIX}${FIN}`)
 const TOTAL = new RegExp(`^(?:\\S{1,2}\\s+)?Tota\\S\\s+(\\d+)\\s+articles?\\s+${PRIX}`, 'i')
+const CARTE = new RegExp(`^CB\\s+${PRIX}$`)
 // Si le total est illisible, on s'arrête quand même avant la partie paiement.
 const PAIEMENT = /^(CB\b|CARTE\b|Bon d.achat|Bon imm[ée]diat|Reste [àa] payer|ESPECES\b|CHEQUE|TICKET RESTAURANT|DEBIT\b|MONTANT)/i
 const MOIS = ['jan', 'fev', 'mar', 'avr', 'mai', 'juin', 'juil', 'aou', 'sep', 'oct', 'nov', 'dec']
@@ -55,6 +56,7 @@ export function lireTicket(pages) {
   const repetees = [] // lignes retirées car déjà vues juste avant le saut de page
   let total = null
   let nbArticles = null
+  let paiement // ligne « CB 12.34 » : une deuxième lecture du total
   let rayon // absent des tickets de drive
   let attente = null // libellé dont la quantité et le prix sont sur la ligne suivante
 
@@ -65,6 +67,7 @@ export function lireTicket(pages) {
       if (t) {
         nbArticles = +t[1]
         total = cents(t[2])
+        paiement = page.map((x) => x.match(CARTE)).find(Boolean)
         break lecture
       }
       if (PAIEMENT.test(l)) break lecture
@@ -109,5 +112,5 @@ export function lireTicket(pages) {
   const vraie = manque > 0 && repetees.find(({ ligne }) => ligne.quantite * ligne.prix === manque)
   if (vraie) lignes.splice(vraie.apres, 0, vraie.ligne)
 
-  return { ...entete, total, nbArticles, lignes }
+  return { ...entete, total, nbArticles, lignes, ...(paiement && { paye: cents(paiement[1]) }) }
 }

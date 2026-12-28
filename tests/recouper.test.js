@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { recouper } from '../src/lecture/recouper.js'
+import { plusProbable, recouper } from '../src/lecture/recouper.js'
 
 const t = (total, ...prix) => ({
   magasin: 'A', date: '2025-01-05', total, nbArticles: prix.length,
@@ -27,4 +27,17 @@ it('reprend la date, le magasin et les noms là où ils sont lus', () => {
 it('choisit entre le prix unitaire et le montant de la ligne', () => {
   const x = { ...t(700, 50), nbArticles: 2, lignes: [{ texte: 'CHOC', quantite: 2, prix: 50, unitaire: 350 }] }
   expect(recouper([x]).lignes[0].prix).toBe(350)
+})
+
+it('ne valide pas un total mal lu retrouvé par hasard', () => {
+  // Payé 8,00 en réalité ; « Total » lu 7,40 et l'article lu 3,40 au lieu de 4,00 : 3,40 + 4,00 tombe juste, à tort.
+  const x = { ...t(740, 340, 400), paye: 800 }
+  const y = { ...t(740, 360, 400), paye: 800 }
+  expect(recouper([x, y])).toBeNull()
+  expect(recouper([x, y, { ...t(800, 340, 400), paye: 800 }])).toBeNull()
+})
+it('à défaut, garde les valeurs les plus lues et signale les autres', () => {
+  const r = plusProbable([t(900, 300, 500), t(900, 380, 500), t(900, 380, 500)])
+  expect(r.lignes.map((l) => [l.prix, !!l.doute])).toEqual([[380, true], [500, false]])
+  expect(plusProbable([t(null)]).lignes).toEqual([])
 })

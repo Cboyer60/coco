@@ -1,6 +1,6 @@
 import { controler } from '../controle.js'
 
-const MAX = 20_000 // combinaisons essayées, pour ne pas bloquer le téléphone
+const MAX = 16 // combinaisons essayées : au-delà, l'une d'elles peut tomber juste par hasard
 
 // Nombre de lettres à changer pour passer de a à b.
 function distance(a, b) {
@@ -18,30 +18,56 @@ function plusSur(textes) {
   return textes[notes.indexOf(Math.min(...notes))]
 }
 
-// Aucune lecture ne tombe juste, mais l'OCR ne se trompe pas au même endroit à chaque fois.
-// Prend sur chaque ligne l'une des valeurs lues, si une seule combinaison retrouve le total. Sinon null.
-export function recouper(lectures) {
-  const lus = (champ) => lectures.map((t) => t[champ]).filter(Boolean)
-  // L'en-tête peut manquer à la lecture retenue.
-  const entete = Object.fromEntries(['enseigne', 'magasin', 'date', 'heure', 'caisse'].map((c) => [c, plusSur(lus(c)) ?? '']))
-  for (const lue of lectures) {
-    const base = { ...lue, ...entete }
-    if (!Number.isInteger(base.total) || !Number.isInteger(base.nbArticles)) continue
-    const semblables = [lue, ...lectures.filter((t) => t !== lue && t.lignes.length === base.lignes.length)]
-    const choix = base.lignes.map((l, i) => {
-      const vus = new Map()
-      for (const { quantite, prix, unitaire } of semblables.map((t) => t.lignes[i])) {
-        for (const p of [prix, unitaire ?? prix]) vus.set(`${quantite}|${p}`, { ...l, quantite, prix: p })
-      }
-      return [...vus.values()]
+// Valeurs lues, de la plus fréquente à la moins fréquente : [[valeur, voix]].
+function voter(valeurs) {
+  const voix = new Map()
+  for (const v of valeurs) voix.set(v, (voix.get(v) ?? 0) + 1)
+  return [...voix].sort((a, b) => b[1] - a[1])
+}
+
+// Groupe les lectures qui ont le même nombre de lignes : une ligne par article, avec toutes ses valeurs lues.
+function rassembler(lectures) {
+  const entete = Object.fromEntries(['enseigne', 'magasin', 'date', 'heure', 'caisse'].map((c) => [c, plusSur(lectures.map((t) => t[c]).filter(Boolean)) ?? '']))
+  const [[total, voix] = [null], [, suivante] = []] = voter(lectures.flatMap((t) => [t.total, t.paye]).filter(Number.isInteger))
+  return voter(lectures.map((t) => t.lignes.length)).map(([n]) => {
+    const semblables = lectures.filter((t) => t.lignes.length === n)
+    const [[nbArticles] = [null]] = voter([...semblables, ...lectures].map((t) => t.nbArticles).filter(Number.isInteger))
+    const lignes = semblables[0].lignes.map((l, i) => {
+      const lues = semblables.map((t) => t.lignes[i])
+      // Sur « 2 X 1.50 = 3.00 », le prix est lu deux fois : deux voix.
+      const valeurs = voter(lues.flatMap((x) => [x.prix, ...(x.quantite > 1 ? [x.unitaire ?? x.prix] : [])].map((p) => `${x.quantite}|${p}`)))
+        .map(([v, voix]) => ({ quantite: +v.split('|')[0], prix: +v.split('|')[1], voix }))
+      return { ligne: { ...l, unitaire: undefined, texte: plusSur(lues.map((x) => x.texte)) }, valeurs }
     })
+    return { base: { ...entete, total, nbArticles, exact: false }, lignes, totalSur: voix !== suivante }
+  })
+}
+const composer = ({ base, lignes }, choix) => ({
+  ...base,
+  lignes: lignes.map(({ ligne, valeurs }, i) => {
+    const { quantite, prix } = valeurs[choix[i]]
+    return { ...ligne, quantite, prix, ...(valeurs.length > 1 && { doute: true }) } // l'écran la montre à vérifier
+  }),
+})
+
+// Aucune lecture ne tombe juste, mais l'OCR ne se trompe pas au même endroit à chaque fois.
+// Prend sur chaque ligne la valeur la plus lue ; à égalité, celles qui retrouvent le total, s'il n'y a qu'une solution. Sinon null.
+// Le total est lui aussi décidé par vote : sans cela, un total mal lu finit par être retrouvé par hasard.
+export function recouper(lectures) {
+  for (const r of rassembler(lectures)) {
+    if (!r.totalSur) continue
+    const choix = r.lignes.map(({ valeurs }) => valeurs.flatMap((v, i) => (v.voix === valeurs[0].voix ? [i] : [])))
     if (choix.reduce((n, c) => n * c.length, 1) > MAX) continue
     let solutions = [[]]
-    for (const c of choix) solutions = solutions.flatMap((debut) => c.map((l) => [...debut, l]))
-    const justes = solutions.map((lignes) => ({ ...base, lignes })).filter((t) => controler(t).ok)
-    if (justes.length !== 1) continue
-    const [juste] = justes
-    return { ...juste, lignes: juste.lignes.map((l, i) => ({ ...l, texte: plusSur(semblables.map((t) => t.lignes[i].texte)) })) }
+    for (const c of choix) solutions = solutions.flatMap((debut) => c.map((i) => [...debut, i]))
+    const justes = solutions.map((s) => composer(r, s)).filter((t) => controler(t).ok)
+    if (justes.length === 1) return justes[0]
   }
   return null
+}
+
+// À défaut, le ticket le plus probable, à corriger à la main.
+export const plusProbable = (lectures) => {
+  const r = rassembler(lectures).find((x) => x.lignes.length)
+  return r ? composer(r, r.lignes.map(() => 0)) : lectures[0]
 }

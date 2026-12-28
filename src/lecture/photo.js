@@ -82,7 +82,7 @@ export function trouverPapier(g, l, h) {
 }
 
 // Moyenne autour de chaque pixel, dans un carré de rayon r.
-function moyenne(g, l, h, r) {
+export function moyenne(g, l, h, r) {
   const s = new Uint32Array((l + 1) * (h + 1))
   for (let y = 0; y < h; y++) {
     for (let x = 0, rang = 0; x < l; x++) {
