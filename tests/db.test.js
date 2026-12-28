@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto'
 import { plusRecente } from '../src/controle.js'
 import { beforeEach, expect, it } from 'vitest'
-import { achetesSouvent, classer, codesDe, db, dejaImporte, enregistrerTicket, exporter, fixerLot, fusionner, importerCorrespondances, lignesDe, listeHabituelle, magasinsConnus, meilleurPrix, mouvements, nommer, normaliser, noterNouveau, noterReleve, ouAcheter, prixChez, produitsConnus, reglerMagasin, relierCode, renommer, renommerMagasin, restaurer, retirerMagasin, retirerReleve, supprimerTicket, tousLesPrix } from '../src/db.js'
+import { achetesSouvent, classer, codesDe, db, dejaImporte, enregistrerTicket, exporter, fixerLot, fusionner, importerCorrespondances, lignesDe, listeHabituelle, magasinsConnus, meilleurPrix, mouvements, nommer, normaliser, noterNouveau, noterReleve, ouAcheter, prixChez, produitsConnus, reglerMagasin, relierCode, renommer, renommerMagasin, restaurer, retirerMagasin, retirerReleve, supprimerTicket, tousLesPrix, transfert } from '../src/db.js'
 
 let n = 0
 const ticket = (date, magasin, ...lignes) => ({
@@ -419,15 +419,11 @@ it("range un article ajouté dans le magasin le moins cher, sans deviner un prix
   await importer(ticket('2026-03-10', 'A', ['X', 120], ['STEAK', 900], ['STEAK', 800], ['Y', 50]))
   const [steak, x, y] = await produitsConnus()
   const le = new Date(2026, 2, 15)
-  expect(ouAcheter(x, '', [], le)).toBe('B')
-  expect(ouAcheter(x, 'A', [], le)).toBe('B') // affiché, mais moins cher ailleurs
-  expect(ouAcheter(x, 'B', [], le)).toBe('B')
-  expect(ouAcheter(x, '', ['B'], le)).toBe('A') // B est caché
-  expect(ouAcheter(x, 'C', [], le)).toBe('C') // prix inconnu chez C : on respecte le choix
-  expect(ouAcheter(y, 'B', [], le)).toBe('B')
-  expect(ouAcheter(y, '', [], le)).toBe('A')
-  expect(ouAcheter(steak, '', [], le)).toBe('A') // au poids : le dernier magasin
-  expect(ouAcheter(x, '', [], new Date(2026, 8, 1))).toBe('') // prix trop vieux
+  expect(ouAcheter(x, [], le)).toBe('B')
+  expect(ouAcheter(x, ['B'], le)).toBe('A') // B est caché
+  expect(ouAcheter(y, [], le)).toBe('A')
+  expect(ouAcheter(steak, [], le)).toBe('A') // au poids : le dernier magasin
+  expect(ouAcheter(x, [], new Date(2026, 8, 1))).toBe('') // prix trop vieux
 })
 
 it("remplit la liste habituelle, Drive compris, avec la quantité habituelle", async () => {
@@ -441,7 +437,29 @@ it("remplit la liste habituelle, Drive compris, avec la quantité habituelle", a
   const produits = await produitsConnus()
   const noms = (m) => listeHabituelle(produits, m, le).map(({ p, quantite }) => [p.nom, quantite])
   // SEL : une fois en 3 mois. EAU : deux tickets le même jour. BALLOTIN : achat de fête.
-  expect(noms('')).toEqual([['LAIT', 3], ['PAIN', 1], ['RIZ', 1]])
+  expect(noms('A Drive')).toEqual([['LAIT', 3], ['PAIN', 1], ['RIZ', 1]])
   expect(noms('B')).toEqual([['LAIT', 3], ['PAIN', 1], ['RIZ', 1]])
   expect(noms('C')).toEqual([])
+})
+
+it("n'envoie pas vers un prix seulement vu en rayon quand on connaît moins cher, même dans un magasin caché", async () => {
+  for (const jour of ['01', '08']) await importer(ticket(`2026-03-${jour}`, 'A Drive', ['EAU', 100]))
+  const [{ id }] = await produitsConnus()
+  await noterReleve(id, { date: '2026-03-09', magasin: 'B', prix: 105 })
+  const [eau] = await produitsConnus()
+  expect(ouAcheter(eau, ['A Drive'], new Date(2026, 2, 15))).toBe('')
+  expect(ouAcheter(eau, [], new Date(2026, 2, 15))).toBe('A Drive')
+  expect(listeHabituelle([eau], 'B', new Date(2026, 2, 15))).toEqual([]) // jamais acheté là
+})
+
+it("calcule ce que coûte un transfert vers un autre magasin", async () => {
+  await importer(ticket('2026-03-01', 'A', ['LAIT', 100], ['RIZ', 200], ['SEL', 50]))
+  await importer(ticket('2026-03-02', 'B', ['LAIT', 110], ['RIZ', 190], ['EAU', 30]))
+  const le = new Date(2026, 2, 15)
+  const p = Object.fromEntries((await produitsConnus()).map((x) => [x.nom, x]))
+  const [lait, riz, sel, eau] = [{ p: p.LAIT, quantite: 3 }, { p: p.RIZ, quantite: 1 }, { p: p.SEL, quantite: 1 }, { p: p.EAU, quantite: 1 }]
+  expect(transfert([lait, riz], 'A', 'B', le)).toEqual({ connus: [lait, riz], ecart: 20 })
+  expect(transfert([lait, sel, { quantite: 1 }], 'A', 'B', le)).toEqual({ connus: [lait], ecart: 30 }) // sel : prix inconnu là-bas
+  expect(transfert([eau, lait], 'A', 'B', le)).toEqual({ connus: [eau, lait], ecart: null }) // eau : prix inconnu ici
+  expect(transfert([lait], 'A', 'B', new Date(2026, 8, 1)).connus).toEqual([]) // trop vieux
 })

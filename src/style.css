@@ -209,7 +209,13 @@ p.a-verifier { padding: .6rem .8rem; border-radius: 8px; }
 .courses li { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; border-top: 1px solid var(--trait); }
 .courses .article { flex: 1; display: flex; align-items: center; gap: .8rem; min-height: 56px; padding: .3rem 0; }
 .courses label { cursor: pointer; }
-.remplir { width: 100%; justify-content: space-between; margin: .8rem 0 0; min-height: 56px; text-align: left; }
+.transfert { flex-basis: 100%; justify-content: space-between; gap: .8rem; margin-bottom: .6rem; border-color: var(--accent); background: var(--fond-bon); color: var(--accent); text-align: left; }
+.ailleurs { display: flex; justify-content: space-between; align-items: center; gap: .8rem; padding: .6rem .8rem; border-radius: 12px; background: var(--fond-bon); }
+.ailleurs button { flex: none; }
+.bilan .actions .toute { flex: 1 0 100%; }
+.remplissages { display: grid; gap: .5rem; margin: .8rem 0; }
+.remplissages h2 { margin: .4rem 0 0; }
+.remplir { width: 100%; justify-content: space-between; min-height: 56px; text-align: left; }
 .remplir small { display: block; color: inherit; font-weight: 400; }
 .remplir b { font-size: 1.5rem; }
 .lieu { display: grid; grid-template-columns: 1fr auto; gap: .2rem .8rem; align-items: center; margin-top: 1rem; }

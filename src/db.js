@@ -219,22 +219,38 @@ export function prixChez(p, magasin, caches = [], aujourdhui = new Date()) {
   return {
     paye: a.montant ?? (p.parKilo ? p.dernier.montant : null) ?? a.prix, // un produit pesé : ce qu'il a coûté, pas son prix au kilo
     ailleurs: magasin && !ici ? a.magasin : '',
+    prix: a.prix,
     mieux: !auPoids(p) && mieux?.magasin !== a.magasin && mieux?.prix < a.prix ? mieux : null,
   }
 }
 
-// Liste où ranger un article ajouté : le magasin le moins cher ces 90 derniers jours.
-// magasin : celui affiché. On n'en change que si on y connaît le prix et qu'il est moins cher ailleurs. Vide : aucun prix récent.
+// Liste où ranger un article ajouté sans magasin choisi : le moins cher ces 90 derniers jours. Vide : on ne sait pas.
 // Un article au poids ne se compare pas : là où on l'a pris en dernier.
-export function ouAcheter(p, magasin, caches = [], aujourdhui = new Date()) {
-  if (magasin) {
-    const { ailleurs, mieux } = prixChez(p, magasin, caches, aujourdhui)
-    return (!ailleurs && mieux?.magasin) || magasin
-  }
+export function ouAcheter(p, caches = [], aujourdhui = new Date()) {
   const debut = new Date(aujourdhui - 90 * 864e5).toLocaleDateString('sv')
-  const prix = parMagasin(p).filter((x) => x.date >= debut && !caches.includes(x.magasin))
-  if (auPoids(p)) prix.sort((a, b) => b.date.localeCompare(a.date))
-  return prix[0]?.magasin ?? ''
+  const recents = parMagasin(p).filter((x) => x.date >= debut)
+  if (auPoids(p)) recents.sort((a, b) => b.date.localeCompare(a.date))
+  const choix = recents.find((x) => !caches.includes(x.magasin))
+  // Jamais acheté là, seulement vu en rayon, et on connaît moins cher (magasin caché) : ne pas y envoyer.
+  if (!choix || (choix.prix > recents[0].prix && !p.achats.some((a) => a.magasin === choix.magasin))) return ''
+  return choix.magasin
+}
+
+// Prendre dans un autre magasin des articles prévus ici. connus : ceux dont on y connaît un prix de moins de 90 jours.
+// ecart : ce que ça coûte en plus (négatif : en moins), null s'il manque un prix ici.
+export function transfert(articles, de, vers, aujourdhui = new Date()) {
+  const debut = new Date(aujourdhui - 90 * 864e5).toLocaleDateString('sv')
+  const connus = []
+  let ecart = 0
+  for (const x of articles) {
+    const la = x.p && !auPoids(x.p) && parMagasin(x.p).find((a) => a.magasin === vers && a.date >= debut)
+    if (!la) continue
+    connus.push(x)
+    const ici = prixChez(x.p, de, [], aujourdhui)
+    // Un produit pesé : le même poids, à l'autre prix au kilo.
+    ecart = ici.ailleurs || ecart === null ? null : ecart + Math.round(ici.paye * x.quantite * (la.prix / ici.prix - 1))
+  }
+  return { connus, ecart }
 }
 
 // Une hausse ou une baisse se mesure dans un même magasin. Entre deux magasins, c'est un écart, pas une évolution.
@@ -319,10 +335,10 @@ export function achetesSouvent(produits, magasin) {
 }
 
 // « Ma liste habituelle » : acheté au moins 2 jours différents ces 90 derniers jours, Drive compris, avec la quantité habituelle.
-// magasin : seulement ce qu'on a déjà pris là. Quantité : la médiane par jour d'achat, pour ignorer un gros achat isolé.
+// Une liste par magasin : seulement ce qu'on a déjà pris là. Quantité : la médiane par jour d'achat, pour ignorer un gros achat isolé.
 export function listeHabituelle(produits, magasin, aujourdhui = new Date()) {
   const debut = new Date(aujourdhui - 90 * 864e5).toLocaleDateString('sv')
-  return (magasin ? achetesA(produits, magasin) : produits).flatMap((p) => {
+  return achetesA(produits, magasin).flatMap((p) => {
     const parJour = new Map()
     for (const a of p.achats) if (a.date >= debut) parJour.set(a.date, (parJour.get(a.date) ?? 0) + a.quantite)
     if (parJour.size < 2 || (occasionnel(p) && new Set(p.achats.map((a) => a.date.slice(0, 7))).size < 3)) return []
