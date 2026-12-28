@@ -3,6 +3,8 @@ import { reconnaitre } from './pdf.js'
 // Un essai par réglage, comme pour les PDF. Lisser enlève le grain mais mange les traits fins : on alterne, pour que les erreurs diffèrent.
 // Le recadrage peut se tromper de papier : un essai s'en passe.
 export const REGLAGES = [{ largeur: 1786, recadrer: true, lisser: true }, { largeur: 1637, recadrer: true }, { largeur: 1488, recadrer: true, lisser: true }, { largeur: 1786 }]
+// Remis à plat, l'en-tête d'un ticket de travers se lit bien mieux, mais les prix un peu moins : seulement si l'en-tête est incertain.
+export const SECOURS = [{ largeur: 1786, recadrer: true, lisser: true, aplati: true }, { largeur: 1786, aplati: true }]
 const HAUTEUR_MAX = 6000 // un canvas de plus de 16 Mpx échoue sur iPhone
 
 function dessiner(source, zone, largeur, hauteur, angle = 0) {
@@ -121,7 +123,48 @@ export function inclinaison(points, h) {
   return angle
 }
 
-function preparer(image, { largeur, recadrer, lisser }) {
+// Un ticket gondolé ou photographié de biais penche en haut et pas en bas : pente qui reste à chaque hauteur.
+const BANDES = 12
+export function pentes(points, h) {
+  const pas = h / BANDES
+  const bandes = Array.from({ length: BANDES }, () => [])
+  for (const p of points) bandes[Math.floor(p[1] / pas)]?.push(p)
+  const lues = bandes.map((_, i) => {
+    const voisins = bandes.slice(Math.max(0, i - 1), i + 2).flat()
+    return voisins.length < 200 ? 0 : Math.tan(inclinaison(voisins, h))
+  })
+  // Médiane de trois : une bande de décor ne compte pas.
+  const sures = lues.map((v, i) => [lues[i - 1] ?? v, v, lues[i + 1] ?? v].sort((a, b) => a - b)[1])
+  return (y) => {
+    const t = Math.min(BANDES - 1, Math.max(0, y / pas - 0.5))
+    const i = Math.floor(t)
+    return sures[i] + (t - i) * ((sures[i + 1] ?? sures[i]) - sures[i])
+  }
+}
+
+// Décale chaque colonne pour remettre les lignes à plat.
+function aplatir(canvas, pente) {
+  const { width: l, height: h } = canvas
+  const parLigne = Float32Array.from({ length: h }, (_, y) => pente(y))
+  if (parLigne.every((p) => Math.abs(p) < 0.015)) return // moins d'un degré : l'OCR s'en accommode
+  const c = canvas.getContext('2d')
+  const avant = c.getImageData(0, 0, l, h).data
+  const sortie = c.createImageData(l, h)
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < l; x++) {
+      const s = Math.min(h - 1, Math.max(0, y + (x - l / 2) * parLigne[y]))
+      const a = Math.floor(s)
+      const haut = avant[(a * l + x) * 4]
+      const bas = avant[(Math.min(h - 1, a + 1) * l + x) * 4]
+      const j = (y * l + x) * 4
+      sortie.data[j] = sortie.data[j + 1] = sortie.data[j + 2] = haut + (s - a) * (bas - haut)
+      sortie.data[j + 3] = 255
+    }
+  }
+  c.putImageData(sortie, 0, 0)
+}
+
+function preparer(image, { largeur, recadrer, lisser, aplati }) {
   const zone = { x: 0, y: 0, l: image.width, h: image.height }
   if (recadrer) {
     const l = 300
@@ -147,8 +190,13 @@ function preparer(image, { largeur, recadrer, lisser }) {
     if (v < 0.8 && i % 7 === 0) encre.push([i % l, Math.floor(i / l)])
   }
   c.putImageData(sortie, 0, 0)
-  const droit = dessiner(canvas, { x: 0, y: 0, l, h }, l, h, -inclinaison(encre, h))
+  const angle = -inclinaison(encre, h)
+  const droit = dessiner(canvas, { x: 0, y: 0, l, h }, l, h, angle)
   liberer(canvas)
+  if (!aplati) return droit
+  const [cos, sin] = [Math.cos(angle), Math.sin(angle)]
+  const tourner = ([x, y]) => [(x - l / 2) * cos - (y - h / 2) * sin + l / 2, (x - l / 2) * sin + (y - h / 2) * cos + h / 2]
+  aplatir(droit, pentes(encre.map(tourner), h))
   return droit
 }
 

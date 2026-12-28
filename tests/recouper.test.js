@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { plusProbable, recouper } from '../src/lecture/recouper.js'
+import { enteteSur, plusProbable, recouper } from '../src/lecture/recouper.js'
 
 const t = (total, ...prix) => ({
   magasin: 'A', date: '2025-01-05', total, nbArticles: prix.length,
@@ -40,4 +40,20 @@ it('à défaut, garde les valeurs les plus lues et signale les autres', () => {
   const r = plusProbable([t(900, 300, 500), t(900, 380, 500), t(900, 380, 500)])
   expect(r.lignes.map((l) => [l.prix, !!l.doute])).toEqual([[380, true], [500, false]])
   expect(plusProbable([t(null)]).lignes).toEqual([])
+})
+
+it("ne choisit pas entre deux dates à égalité, et préfère un magasin avec sa ville", () => {
+  const lire = (date, magasin) => ({ ...t(300, 300), date, enseigne: 'Auchan', magasin })
+  const lectures = [lire('2025-01-08', 'Auchan'), lire('2025-01-05', 'Auchan')]
+  expect(recouper(lectures)).toBeNull()
+  expect(enteteSur(plusProbable(lectures))).toBe(false)
+  const r = recouper([...lectures, lire('2025-01-05', 'Auchan Ville')])
+  expect([r.date, r.magasin, enteteSur(r)]).toEqual(['2025-01-05', 'Auchan Ville', true])
+})
+it('préfère le prix moins lu quand lui seul retrouve le total', () => {
+  expect(prix(recouper([t(700, 340, 400), t(700, 340, 400), t(700, 300, 400)]))).toEqual([300, 400])
+})
+it("à défaut, préfère la lecture qui a le nombre d'articles annoncé", () => {
+  const court = { ...t(900, 500), nbArticles: 2 }
+  expect(plusProbable([court, court, t(900, 380, 500)]).lignes).toHaveLength(2)
 })

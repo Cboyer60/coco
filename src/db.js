@@ -20,9 +20,9 @@ export const normaliser = (s) =>
 const cleTicket = (t) => [t.date, t.caisse || normaliser(t.magasin), t.total].join('|')
 const cleLu = (t, l) => `${t.enseigne}|${normaliser(l.lu)}`
 
-// Sans la caisse ni le magasin, parfois mal lus sur une photo.
+// Sans le magasin, parfois mal lu sur une photo. Même caisse à la même minute : même ticket, avec une date mal lue.
 export const dejaImporte = async (t) =>
-  (await db.tickets.filter((x) => x.date === t.date && x.total === t.total && x.nbArticles === t.nbArticles).count()) > 0
+  (await db.tickets.filter((x) => (x.date === t.date || (t.caisse && t.heure && x.caisse === t.caisse && x.heure === t.heure)) && x.total === t.total && x.nbArticles === t.nbArticles).count()) > 0
 
 // Même texte à une lettre près sur seize (« PIEHONTAISE »). Jamais un chiffre : 100G et 400G sont deux produits.
 function presque(a, b) {

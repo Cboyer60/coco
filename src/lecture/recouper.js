@@ -25,9 +25,19 @@ function voter(valeurs) {
   return [...voix].sort((a, b) => b[1] - a[1])
 }
 
+// Une date fausse d'un chiffre reste plausible : à égalité de voix, on n'en choisit aucune.
+function lireEntetes(lectures) {
+  const lus = (champ) => lectures.map((t) => t[champ]).filter(Boolean)
+  const [[date, voix] = [''], [, suivante] = []] = voter(lus('date'))
+  const enseigne = plusSur(lus('enseigne')) ?? ''
+  const magasin = plusSur(lus('magasin').filter((m) => m !== enseigne)) ?? enseigne // de préférence avec la ville
+  return { enseigne, magasin, date: voix === suivante ? '' : date, heure: plusSur(lus('heure')) ?? '', caisse: plusSur(lus('caisse')) ?? '' }
+}
+export const enteteSur = (t) => !!t.date && !!t.magasin && t.magasin !== t.enseigne
+
 // Groupe les lectures qui ont le même nombre de lignes : une ligne par article, avec toutes ses valeurs lues.
 function rassembler(lectures) {
-  const entete = Object.fromEntries(['enseigne', 'magasin', 'date', 'heure', 'caisse'].map((c) => [c, plusSur(lectures.map((t) => t[c]).filter(Boolean)) ?? '']))
+  const entete = lireEntetes(lectures)
   const [[total, voix] = [null], [, suivante] = []] = voter(lectures.flatMap((t) => [t.total, t.paye]).filter(Number.isInteger))
   return voter(lectures.map((t) => t.lignes.length)).map(([n]) => {
     const semblables = lectures.filter((t) => t.lignes.length === n)
@@ -62,12 +72,16 @@ export function recouper(lectures) {
     for (const c of choix) solutions = solutions.flatMap((debut) => c.map((i) => [...debut, i]))
     const justes = solutions.map((s) => composer(r, s)).filter((t) => controler(t).ok)
     if (justes.length === 1) return justes[0]
+    if (justes.length) continue
+    // Une erreur peut être lue plus souvent que le bon prix : on change une seule ligne, si une seule valeur lue convient.
+    const corriges = r.lignes.flatMap(({ valeurs }, i) => valeurs.slice(1).map((_, v) => composer(r, r.lignes.map((_, j) => (j === i ? v + 1 : 0))))).filter((t) => controler(t).ok)
+    if (corriges.length === 1) return corriges[0]
   }
   return null
 }
 
 // À défaut, le ticket le plus probable, à corriger à la main.
 export const plusProbable = (lectures) => {
-  const r = rassembler(lectures).find((x) => x.lignes.length)
-  return r ? composer(r, r.lignes.map(() => 0)) : lectures[0]
+  const tickets = rassembler(lectures).filter((r) => r.lignes.length).map((r) => composer(r, r.lignes.map(() => 0)))
+  return tickets.find((t) => controler(t).articles === t.nbArticles) ?? tickets[0] ?? lectures[0]
 }

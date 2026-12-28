@@ -3,7 +3,7 @@ import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { controler, euros, jour } from '../controle.js'
 import { dejaImporte, enregistrerTicket, nommer, supprimerTicket } from '../db.js'
 import { autoriser, choisirDossier, dossierConnu, marquerLus, nouveauxPdf } from '../dossier.js'
-import { plusProbable, recouper } from '../lecture/recouper.js'
+import { enteteSur, plusProbable, recouper } from '../lecture/recouper.js'
 import { lireTicket } from '../lecture/regles.js'
 import { fichiersPartages } from '../partage.js'
 import Appareil from './Appareil.vue'
@@ -26,20 +26,29 @@ const prises = ref([]) // photos du ticket en cours, de haut en bas
 
 // Le contrôle dit si la lecture est juste : sinon, on relit avec un autre réglage, on recoupe, et à défaut on garde le plus probable.
 // lirePages reçoit de quoi convertir l'avancement d'une lecture en avancement du ticket.
-async function lire(reglages, lirePages, abandonner = () => false) {
+// secours : réglages essayés en plus quand la ville ou la date reste incertaine.
+async function lire(reglages, lirePages, { abandonner = () => false, secours = [] } = {}) {
   const lectures = []
+  let trouve
   for (const [essai, reglage] of reglages.entries()) {
     // La première lecture suffit le plus souvent : elle remplit 80 % de la barre, les relectures se partagent le reste.
     const part = (x) => (essai ? 0.8 + (0.2 * (essai - 1 + x)) / (reglages.length - 1) : 0.8 * x)
     const { textes, exact } = await lirePages(reglage, essai ? ', vérification' : '', part)
     const ticket = { ...lireTicket(textes), exact }
     const { ok } = controler(ticket)
-    if ((ok && !essai) || abandonner(ticket)) return ticket
     lectures.push(ticket)
+    if ((ok && !essai && (enteteSur(ticket) || !secours.length)) || abandonner(ticket)) return ticket
     const recoupe = recouper(lectures) // même si le compte est bon : les noms y gagnent
-    if (recoupe || ok) return recoupe ?? ticket
+    trouve = recoupe ?? (ok ? ticket : null)
+    if (trouve) break
   }
-  return plusProbable(lectures)
+  if (trouve && (enteteSur(trouve) || !secours.length)) return trouve
+  for (const [i, reglage] of secours.entries()) {
+    const { textes } = await lirePages(reglage, ', magasin et date', (x) => (i + x) / secours.length)
+    lectures.push(lireTicket(textes))
+  }
+  const { enseigne, magasin, date, heure, caisse, ...reste } = recouper(lectures) ?? plusProbable(lectures)
+  return { ...(trouve ?? reste), enseigne, magasin, date, heure, caisse }
 }
 
 function choisir(evenement, enPhoto) {
@@ -112,11 +121,11 @@ async function importer(fichiers, enPhoto) {
       ? [['Photo', () => lire(photo.REGLAGES, (r, suite, part) => photo.lirePhotos(fichiers, r, (p, n, x) => {
           etat.value = `Photo ${p} sur ${n}${suite}`
           avancement.value = part((p - 1 + x) / n)
-        }))]]
+        }), { secours: photo.SECOURS })]]
       : fichiers.map((f, i) => [f.name, () => lire(pdf.LARGEURS, (l, suite, part) => pdf.lirePdf(f, l, (p, n, x) => {
           avancement.value = (i + part((p - 1 + x) / n)) / fichiers.length
           etat.value = `Ticket ${i + 1} sur ${fichiers.length}, page ${p} sur ${n}${suite}`
-        }), (t) => !t.enseigne)])
+        }), { abandonner: (t) => !t.enseigne })])
     for (const [i, [nom, lireUn]] of tickets.entries()) {
       try {
         const ticket = await lireUn()

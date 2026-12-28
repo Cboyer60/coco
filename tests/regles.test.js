@@ -139,3 +139,25 @@ vous auriez cagnotté :0,10 Euros`])
 it('refuse une date à venir, mal lue', () => {
   expect(lireTicket(['E.LECLERC VILLE\nCaisse 001-0001 01 janvier 2076 10:00']).date).toBe('')
 })
+
+it("reconnaît l'enseigne en bas du ticket quand le haut est illisible", () => {
+  const t = lireTicket([`cha
+Caisse : 12 Ticket : 345
+*MARQUE PLAT .. 2,00
+Total 2,00 €
+1 Articles
+www. auchan. fr`])
+  expect(t).toMatchObject({ enseigne: 'Auchan', magasin: 'Auchan', total: 200, nbArticles: 1 })
+})
+
+it("ne prend pas le bloc TVA pour des articles quand le total n'est pas lu", () => {
+  const t = lireTicket([`AUCHAN VILLE
+Caisse : 12 Ticket : 345
+*MARQUE PLAT .. 2,00
+TVA% TVA Net Brut
+5,50 0,10 1,90 2,00
+Reçu CARTE BANCAIRE 2,00
+1 Articles`])
+  expect(t).toMatchObject({ total: null, paye: 200, nbArticles: 1 })
+  expect(t.lignes).toHaveLength(1)
+})

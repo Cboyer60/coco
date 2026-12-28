@@ -6,6 +6,7 @@ const ARTICLE = new RegExp(`^(.*?\\S)\\s+${PRIX}${FIN}`)
 const QUANTITE = new RegExp(`^(\\d+)\\s*[xX%]\\s*${PRIX}\\s*[€eE]?\\s+${PRIX}${FIN}`)
 // Ce qui change d'une enseigne à l'autre. nom : cherché dans l'en-tête. total : le prix est le dernier groupe.
 // nombre : ligne du nombre d'articles, si elle n'est pas dans celle du total. carte : montant payé, une deuxième lecture du total.
+// fin : ce qui suit le total, si celui-ci n'est pas lu.
 const MODELES = [
   {
     enseigne: 'Leclerc',
@@ -19,6 +20,7 @@ const MODELES = [
     nom: /AUCHAN/i,
     total: new RegExp(`^(?:\\S{1,2}\\s+)?Tota\\S\\s+${PRIX}`, 'i'),
     nombre: /^(\d+)\s+articles?$/i,
+    fin: /^(TVA|Re[çc]u)\b/i,
     carte: new RegExp(`CARTE\\s+BANCAIRE\\s+${PRIX}$`, 'i'),
     caisse: /^Caisse\s*\S?\s+(\d+)\s+Ticket\s*\S?\s+(\d+)/im,
   },
@@ -46,10 +48,12 @@ function lireDate(texte) {
   return d.getUTCMonth() === m - 1 && d.getUTCDate() === j && d - Date.now() < 864e5 ? d.toISOString().slice(0, 10) : ''
 }
 
-function lireEntete(lignes) {
+function lireEntete(lignes, toutes) {
   const i = lignes.findIndex((l) => /^Caisse\b/i.test(l))
   const tete = lignes.slice(0, i < 0 ? 10 : i + 2)
-  const modele = MODELES.find((m) => tete.some((l) => m.nom.test(l)))
+  // En-tête illisible : le nom revient souvent en bas (site, carte de fidélité). Pas dans un article : « AUCHAN PUREE ».
+  const nomme = (ou) => MODELES.find((m) => ou.some((l) => m.nom.test(l)))
+  const modele = nomme(tete) ?? nomme(toutes.filter((l) => !ARTICLE.test(l)))
   const enseigne = modele?.enseigne ?? ''
   const caisse = tete.join('\n').match((modele ?? MODELES[0]).caisse)
   const noms = tete.filter((l) => modele?.nom.test(l) && !/www|\.\s?fr\b/i.test(l) && !ARTICLE.test(l))
@@ -70,12 +74,11 @@ function lireEntete(lignes) {
 
 export function lireTicket(pages) {
   const textes = pages.map((p) => p.split('\n').map((l) => l.trim()))
-  const { debut, modele = MODELES[0], ...entete } = lireEntete(textes[0] ?? [])
+  const { debut, modele = MODELES[0], ...entete } = lireEntete(textes[0] ?? [], textes.flat())
   const lignes = []
   const repetees = [] // lignes retirées car déjà vues juste avant le saut de page
   let total = null
   let nbArticles = null
-  let paiement // ligne « CB 12.34 » : une deuxième lecture du total
   let rayon // absent des tickets de drive
   let attente = null // libellé dont la quantité et le prix sont sur la ligne suivante
 
@@ -84,13 +87,11 @@ export function lireTicket(pages) {
     for (const l of p === 0 ? page.slice(debut) : page) {
       const t = l.match(modele.total)
       if (t) {
-        const suite = textes.slice(p).flat()
-        nbArticles = +(modele.nombre ? suite.map((x) => x.match(modele.nombre)).find(Boolean) ?? [] : t)[1] || null
+        if (!modele.nombre) nbArticles = +t[1]
         total = cents(t.at(-1))
-        paiement = suite.map((x) => x.match(modele.carte)).find(Boolean)
         break lecture
       }
-      if (PAIEMENT.test(l)) break lecture
+      if (PAIEMENT.test(l) || modele.fin?.test(l)) break lecture
       if (!l) continue
       if (/^(>>|»)/.test(l)) {
         attente = null
@@ -132,5 +133,9 @@ export function lireTicket(pages) {
   const vraie = manque > 0 && repetees.find(({ ligne }) => ligne.quantite * ligne.prix === manque)
   if (vraie) lignes.splice(vraie.apres, 0, vraie.ligne)
 
-  return { ...entete, total, nbArticles, lignes, ...(paiement && { paye: cents(paiement[1]) }) }
+  // Lus même sans la ligne du total : ils permettent de le retrouver.
+  const chercher = (motif) => motif && textes.flat().map((l) => l.match(motif)).find(Boolean)?.[1]
+  const paiement = chercher(modele.carte)
+  nbArticles ??= +chercher(modele.nombre) || null
+  return { ...entete, total, nbArticles, lignes, ...(paiement && { paye: cents(paiement) }) }
 }

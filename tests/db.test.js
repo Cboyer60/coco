@@ -26,6 +26,8 @@ it('refuse deux fois le même ticket, même si le magasin ou la caisse sont mal 
   await importer(t)
   expect(await dejaImporte({ ...t, magasin: 'B', caisse: '' })).toBe(true)
   await expect(importer({ ...t, magasin: 'B' })).rejects.toThrow('déjà')
+  expect(await dejaImporte({ ...t, date: '2026-01-07' })).toBe(true) // date mal lue
+  expect(await dejaImporte({ ...t, date: '2026-01-07', heure: '11:30' })).toBe(false)
   expect(await db.lignes.count()).toBe(1)
 })
 
