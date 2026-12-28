@@ -115,13 +115,28 @@ const aRemplir = computed(() => {
   const la = new Set(liste.value.map((x) => x.produitId))
   return listeHabituelle(produits.value, magasin.value).filter(({ p }) => !la.has(p.id))
 })
+// Rien n'entre dans la liste avant validation : on montre d'abord les articles, magasin par magasin.
+const brouillon = ref(null)
+const gardes = computed(() => brouillon.value.filter((x) => x.pris))
+const parLieu = computed(() => {
+  const lieux = [...new Set(brouillon.value.map((x) => x.magasin))]
+  return lieux.map((m) => [m, brouillon.value.filter((x) => x.magasin === m)]).sort(([a, l], [b, m]) => !a - !b || m.length - l.length) // sans magasin : à la fin
+})
+function preparer() {
+  reglage.value = null
+  const articles = aRemplir.value.map(({ p, quantite }) => ({ produitId: p.id, texte: p.nom, quantite, magasin: ouAcheter(p, magasin.value, caches.value), rayon: p.rayon, pris: true }))
+  brouillon.value = parRayon(articles).flatMap(([, l]) => l)
+}
+function basculerLieu(l) {
+  const pris = !l.some((x) => x.pris)
+  for (const x of l) x.pris = pris
+}
 async function remplir() {
-  const ici = magasin.value
-  const articles = aRemplir.value.map(({ p, quantite }) => ({ produitId: p.id, texte: p.nom, quantite, coche: false, magasin: ouAcheter(p, ici, caches.value) }))
+  const articles = gardes.value.map(({ produitId, texte, quantite, magasin }) => ({ produitId, texte, quantite, coche: false, magasin }))
+  brouillon.value = null
   const ids = await db.liste.bulkAdd(articles, { allKeys: true })
   await charger()
-  const ailleurs = ici ? articles.filter((x) => x.magasin !== ici).length : 0
-  annoncer(`${ids.length} article${ids.length > 1 ? 's' : ''} ajouté${ids.length > 1 ? 's' : ''}, environ ${euros(somme(articles))} €.${ailleurs ? ` Dont ${ailleurs} dans un autre magasin, moins cher.` : ''}`, 'Annuler', () => db.liste.bulkDelete(ids), 20000)
+  annoncer(`${ids.length} article${ids.length > 1 ? 's' : ''} ajouté${ids.length > 1 ? 's' : ''}.`, 'Annuler', () => db.liste.bulkDelete(ids), 20000)
 }
 async function choisir(texte) {
   saisie.value = ''
@@ -238,9 +253,36 @@ onBeforeUnmount(() => {
           <button @click="choisir(p.nom)"><span class="nom">{{ p.nom }}<small v-if="dedans.has(p.id)"> déjà dans la liste, ×{{ dedans.get(p.id) }}</small></span><span class="nombre">{{ euros(paye(p)) }} €</span></button>
         </li>
       </ul>
-      <button v-if="aRemplir.length && !saisie" class="remplir" :class="{ principal: !visibles.length }" @click="remplir">
+      <button v-if="aRemplir.length && !saisie" class="remplir" :class="{ principal: !visibles.length }" aria-haspopup="dialog" @click="preparer">
         <span>Ma liste habituelle<small>{{ aRemplir.length }} article{{ aRemplir.length > 1 ? 's' : '' }} acheté{{ aRemplir.length > 1 ? 's' : '' }} régulièrement{{ magasin ? ' ici' : '' }}</small></span> <b aria-hidden="true">+</b>
       </button>
+      <dialog v-if="brouillon" class="fenetre" aria-labelledby="titre-habituelle" @vue:mounted="({ el }) => el.showModal()" @close="brouillon = null" @click.self="$event.target.close()">
+        <div>
+          <header class="titre"><h2 id="titre-habituelle">Ma liste habituelle</h2><Fermer @click="$event.target.closest('dialog').close()" /></header>
+          <p class="discret">Décoche ce que tu as encore à la maison. Touche ×1 pour changer la quantité ou le magasin.</p>
+          <section v-for="[lieu, l] in parLieu" :key="lieu" class="lieu">
+            <h3><Point v-if="lieu" :magasin="lieu" />{{ lieu || "N'importe quel magasin" }}<small>{{ l.filter((x) => x.pris).length }} sur {{ l.length }} · {{ euros(somme(l.filter((x) => x.pris))) }} €</small></h3>
+            <button :aria-label="`${l.some((x) => x.pris) ? 'Tout décocher' : 'Tout cocher'}, ${lieu || 'sans magasin'}`" @click="basculerLieu(l)">{{ l.some((x) => x.pris) ? 'Tout décocher' : 'Tout cocher' }}</button>
+            <ul class="courses">
+              <li v-for="x in l" :key="x.produitId" :class="{ ecarte: !x.pris }">
+                <label class="article">
+                  <input v-model="x.pris" type="checkbox" />
+                  <span class="nom">{{ x.texte }}<small>{{ prix(x) === undefined ? 'prix inconnu' : `${euros(prix(x) * x.quantite)} €` }}{{ detail(x).ailleurs ? `, prix de ${detail(x).ailleurs}` : '' }}</small></span>
+                </label>
+                <button class="quantite" :aria-expanded="reglage === x" :aria-label="`Quantité ${x.quantite} et magasin, ${x.texte}`" @click="reglage = reglage === x ? null : x">×{{ x.quantite }}</button>
+                <div v-if="reglage === x" class="reglage">
+                  <select v-model="x.magasin" :aria-label="`Magasin, ${x.texte}`">
+                    <option value="">N'importe quel magasin</option>
+                    <option v-for="m in magasins" :key="m.nom" :value="m.nom">{{ m.nom }}{{ prixDans(x, m.nom) }}</option>
+                  </select>
+                  <Quantite v-model="x.quantite" :de="`Quantité, ${x.texte}`" />
+                </div>
+              </li>
+            </ul>
+          </section>
+          <div class="valider"><button class="principal" :disabled="!gardes.length" @click="remplir">{{ gardes.length ? `Ajouter ${gardes.length} article${gardes.length > 1 ? 's' : ''} · ${euros(somme(gardes))} €` : 'Aucun article choisi' }}</button></div>
+        </div>
+      </dialog>
       <p v-if="!visibles.length" class="discret">
         {{ produits.length ? `${magasin ? `Rien à prendre chez ${magasin}.` : 'Ta liste est vide.'} ${aRemplir.length || magasin ? 'Touche un produit habituel ou tape un article.' : 'Tape un article. Quand tu auras acheté un produit deux fois, tu pourras remplir la liste d\'un coup.'}` : "Ta liste est vide. Tape un article, ou ajoute d'abord un ticket pour retrouver tes produits." }}
       </p>

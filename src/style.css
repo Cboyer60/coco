@@ -212,6 +212,13 @@ p.a-verifier { padding: .6rem .8rem; border-radius: 8px; }
 .remplir { width: 100%; justify-content: space-between; margin: .8rem 0 0; min-height: 56px; text-align: left; }
 .remplir small { display: block; color: inherit; font-weight: 400; }
 .remplir b { font-size: 1.5rem; }
+.lieu { display: grid; grid-template-columns: 1fr auto; gap: .2rem .8rem; align-items: center; margin-top: 1rem; }
+.lieu h3 { margin: 0; font-size: 1rem; }
+.lieu h3 small { display: block; font-weight: 400; color: var(--discret); }
+.lieu .courses { grid-column: 1 / -1; padding: 0; box-shadow: none; }
+.lieu .ecarte .nom { color: var(--discret); text-decoration: line-through; }
+.valider { position: sticky; bottom: 0; padding: .8rem 0; background: var(--carte); }
+.valider button { width: 100%; min-height: 52px; }
 .enlever { width: 44px; padding: 0; border: 0; background: none; color: var(--discret); font-size: 1.3rem; }
 .avis { position: fixed; z-index: 3; left: 1rem; right: 1rem; bottom: calc(84px + env(safe-area-inset-bottom)); display: flex; justify-content: space-between; align-items: center; gap: 1rem; max-width: 640px; margin: 0 auto; padding: .6rem .6rem .6rem 1rem; border-radius: 14px; background: #1d2b26; color: #fff; }
 .avis button { flex: none; border-color: #fff; background: none; color: #fff; }
