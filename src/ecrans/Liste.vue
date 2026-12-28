@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { euros } from '../controle.js'
-import { achetesSouvent, db, normaliser, produitsConnus } from '../db.js'
+import { euros, prixDe } from '../controle.js'
+import { achetesSouvent, db, magasinsConnus, normaliser, parMagasin, prixChez, produitsConnus } from '../db.js'
 import { RAYONS, parRayon, rayonDe } from '../rayons.js'
 
 const emit = defineEmits(['ticket'])
@@ -13,24 +13,63 @@ const champ = ref(null)
 const reglage = ref(null) // article dont on change la quantité
 const message = ref('')
 
+// Magasin affiché, '' pour toute la liste. Gardé : l'appli se ferme souvent entre la maison et le magasin.
+const connus = ref([])
+const magasin = ref(localStorage.getItem('magasin-liste') ?? '')
+function voir(m) {
+  magasin.value = m
+  localStorage.setItem('magasin-liste', m)
+}
+// Un article sans magasin se prend n'importe où : il est dans toutes les listes.
+const concerne = (x, m) => !m || !x.magasin || x.magasin === m
+const visibles = computed(() => liste.value.filter((x) => concerne(x, magasin.value)))
+const magasins = computed(() => {
+  const n = (m) => liste.value.filter((x) => !x.coche && x.magasin === m).length
+  const noms = new Set([...connus.value, ...liste.value.map((x) => x.magasin), magasin.value].filter(Boolean))
+  return [...noms].map((nom) => ({ nom, n: n(nom) })).sort((a, b) => b.n - a.n)
+})
+// Renvoie le nom choisi, ou undefined si l'utilisateur renonce.
+function nouveauMagasin() {
+  const nom = prompt('Nom du magasin ?')?.trim()
+  return nom ? magasins.value.find((m) => normaliser(m.nom) === normaliser(nom))?.nom ?? nom : undefined
+}
+function ajouterMagasin() {
+  const nom = nouveauMagasin()
+  if (nom) voir(nom)
+}
+async function placer(x, evenement) {
+  const choix = evenement.target.value
+  const nom = choix === '+' ? nouveauMagasin() : choix
+  if (nom === undefined) evenement.target.value = x.magasin ?? ''
+  else await changer(x, { magasin: nom })
+}
+const prixDans = (x, m) => {
+  const p = parId.value.get(x.produitId)
+  const a = p && parMagasin(p).find((y) => y.magasin === m)
+  return a ? ` · ${prixDe(p, a.prix)}` : ''
+}
+
 const charger = async () => (liste.value = await db.liste.toArray())
 onMounted(async () => {
   produits.value = await produitsConnus()
+  connus.value = (await magasinsConnus()).map((m) => m.nom)
   await charger()
 })
 
 const parId = computed(() => new Map(produits.value.map((p) => [p.id, p])))
-const prix = (x) => paye(parId.value.get(x.produitId))
-const paye = (p) => p?.dernier.montant ?? p?.dernier.prix // un produit pesé : ce qu'il a coûté, pas son prix au kilo
+const infos = (p, m) => (p ? prixChez(p, m) : {})
+const detail = (x) => infos(parId.value.get(x.produitId), x.magasin || magasin.value)
+const prix = (x) => detail(x).paye
+const paye = (p) => infos(p, magasin.value).paye
 const nom = (x) => parId.value.get(x.produitId)?.nom ?? x.texte
 const somme = (l) => l.reduce((s, x) => s + (prix(x) ?? 0) * x.quantite, 0)
-const sansPrix = computed(() => liste.value.filter((x) => prix(x) === undefined).length)
-const pris = computed(() => liste.value.filter((x) => x.coche))
+const sansPrix = computed(() => visibles.value.filter((x) => prix(x) === undefined).length)
+const pris = computed(() => visibles.value.filter((x) => x.coche))
 // Dans l'ordre des rayons, pour ne pas revenir sur ses pas.
-const groupes = computed(() => parRayon(liste.value.filter((x) => !x.coche)
+const groupes = computed(() => parRayon(visibles.value.filter((x) => !x.coche)
   .map((x) => ({ ...x, rayon: parId.value.get(x.produitId)?.rayon ?? rayonDe(x.texte).rayon }))))
 const fois = (p) => new Set(p.achats.map((a) => a.ticketId)).size
-const dedans = computed(() => new Map(liste.value.filter((x) => !x.coche).map((x) => [x.produitId, x.quantite])))
+const dedans = computed(() => new Map(visibles.value.filter((x) => !x.coche).map((x) => [x.produitId, x.quantite])))
 const parFrequence = computed(() => [...produits.value].sort((a, b) => fois(b) - fois(a)))
 const parHabitude = computed(() => achetesSouvent(produits.value).filter((p) => !dedans.value.has(p.id)))
 const PAGE = 8
@@ -45,9 +84,9 @@ async function ajouter(brut) {
   const texte = brut.trim()
   if (!texte) return
   const p = produits.value.find((x) => x.nom === texte) ?? produits.value.find((x) => normaliser(x.nom) === normaliser(texte))
-  const deja = liste.value.find((x) => !x.coche && (p ? x.produitId === p.id : normaliser(nom(x)) === normaliser(texte)))
+  const deja = visibles.value.find((x) => !x.coche && (p ? x.produitId === p.id : normaliser(nom(x)) === normaliser(texte)))
   if (deja) await db.liste.update(deja.id, { quantite: deja.quantite + 1 })
-  else await db.liste.add({ produitId: p?.id ?? null, texte, quantite: 1, coche: false })
+  else await db.liste.add({ produitId: p?.id ?? null, texte, quantite: 1, coche: false, magasin: magasin.value })
   await charger()
 }
 async function choisir(texte) {
@@ -65,7 +104,8 @@ async function retirer(ids) {
 }
 
 async function partager() {
-  const text = groupes.value.map(([r, l]) => [`${RAYONS[r]} ${r}`, ...l.map((x) => `- ${nom(x)}${x.quantite > 1 ? ` x${x.quantite}` : ''}`)].join('\n')).join('\n\n')
+  const ou = (x) => (x.magasin && !magasin.value ? ` (${x.magasin})` : '')
+  const text = (magasin.value ? `${magasin.value}\n\n` : '') + groupes.value.map(([r, l]) => [`${RAYONS[r]} ${r}`, ...l.map((x) => `- ${nom(x)}${x.quantite > 1 ? ` x${x.quantite}` : ''}${ou(x)}`)].join('\n')).join('\n\n')
   message.value = ''
   try {
     if (navigator.share) await navigator.share({ text })
@@ -108,7 +148,7 @@ onBeforeUnmount(() => {
 
 <template>
   <section>
-    <h2 v-if="courses">En magasin</h2>
+    <h2 v-if="courses">{{ magasin || 'En magasin' }}</h2>
     <div v-if="finies && !courses" class="carte bilan" role="status">
       <p>Courses finies ! Ajoute le ticket : tes prix restent à jour pour la prochaine liste.</p>
       <div class="actions gauche">
@@ -117,6 +157,11 @@ onBeforeUnmount(() => {
       </div>
     </div>
     <template v-if="!courses">
+      <div v-if="magasins.length" class="puces" role="group" aria-label="Liste par magasin">
+        <button :aria-pressed="!magasin" @click="voir('')">Tout <small>{{ liste.filter((x) => !x.coche).length }}</small></button>
+        <button v-for="m in magasins" :key="m.nom" :aria-pressed="magasin === m.nom" @click="voir(m.nom)">{{ m.nom }} <small v-if="m.n">{{ m.n }}</small></button>
+        <button @click="ajouterMagasin">+ Magasin</button>
+      </div>
       <form class="ajout" @submit.prevent="choisir(saisie)">
         <input ref="champ" v-model="saisie" placeholder="Ajouter un article" aria-label="Ajouter un article" autocomplete="off" enterkeyhint="done" />
         <button class="principal" :disabled="!saisie.trim()">Ajouter</button>
@@ -126,15 +171,15 @@ onBeforeUnmount(() => {
           <button @click="choisir(p.nom)"><span class="nom">{{ p.nom }}<small v-if="dedans.has(p.id)"> déjà dans la liste, ×{{ dedans.get(p.id) }}</small></span><span class="nombre">{{ euros(paye(p)) }} €</span></button>
         </li>
       </ul>
-      <p v-if="!liste.length" class="discret">
-        {{ produits.length ? 'Ta liste est vide. Touche un produit habituel ou tape un article.' : "Ta liste est vide. Tape un article, ou ajoute d'abord un ticket pour retrouver tes produits." }}
+      <p v-if="!visibles.length" class="discret">
+        {{ produits.length ? `${magasin ? `Rien à prendre chez ${magasin}.` : 'Ta liste est vide.'} Touche un produit habituel ou tape un article.` : "Ta liste est vide. Tape un article, ou ajoute d'abord un ticket pour retrouver tes produits." }}
       </p>
     </template>
-    <template v-if="liste.length">
+    <template v-if="visibles.length">
       <div class="carte bilan">
-        <p><span><b>{{ pris.length }} sur {{ liste.length }}</b> dans le panier</span> <span class="nombre">{{ euros(somme(pris)) }} € sur <b>{{ euros(somme(liste)) }} €</b></span></p>
-        <progress :value="pris.length" :max="liste.length" aria-label="Articles pris"></progress>
-        <small>Au prix de ton dernier achat, sinon vu en rayon{{ sansPrix ? `, ${sansPrix} article${sansPrix > 1 ? 's' : ''} sans prix connu` : '' }}.</small>
+        <p><span><b>{{ pris.length }} sur {{ visibles.length }}</b> dans le panier</span> <span class="nombre">{{ euros(somme(pris)) }} € sur <b>{{ euros(somme(visibles)) }} €</b></span></p>
+        <progress :value="pris.length" :max="visibles.length" aria-label="Articles pris"></progress>
+        <small>{{ magasin ? 'Au prix de ce magasin, sinon au dernier prix connu' : 'Au dernier prix connu' }}{{ sansPrix ? `, ${sansPrix} article${sansPrix > 1 ? 's' : ''} sans prix connu` : '' }}.</small>
         <div class="actions gauche">
           <button :class="{ principal: !courses }" @click="basculer">{{ courses ? 'Quitter le mode magasin' : 'En magasin' }}</button>
           <button v-if="!courses && groupes.length" @click="partager">Partager</button>
@@ -147,10 +192,18 @@ onBeforeUnmount(() => {
           <li v-for="x in articles" :key="x.id">
             <label>
               <input type="checkbox" @change="changer(x, { coche: true })" />
-              <span class="nom">{{ nom(x) }}<small>{{ prix(x) === undefined ? 'prix inconnu' : `${euros(prix(x) * x.quantite)} €` }}</small></span>
+              <span class="nom">{{ nom(x) }}<small>{{ prix(x) === undefined ? 'prix inconnu' : `${euros(prix(x) * x.quantite)} €` }}{{ detail(x).ailleurs ? `, prix de ${detail(x).ailleurs}` : '' }}</small>
+                <small v-if="x.magasin && !magasin" class="badge">{{ x.magasin }}</small>
+                <small v-if="detail(x).mieux" class="moins">Moins cher : {{ detail(x).mieux.magasin }}, {{ prixDe(parId.get(x.produitId), detail(x).mieux.prix) }}</small>
+              </span>
             </label>
-            <button class="quantite" :aria-expanded="reglage === x.id" :aria-label="`Quantité ${x.quantite}, ${nom(x)}`" @click="reglage = reglage === x.id ? null : x.id">×{{ x.quantite }}</button>
+            <button class="quantite" :aria-expanded="reglage === x.id" :aria-label="`Quantité ${x.quantite} et magasin, ${nom(x)}`" @click="reglage = reglage === x.id ? null : x.id">×{{ x.quantite }}</button>
             <div v-if="reglage === x.id" class="reglage">
+              <select :value="x.magasin ?? ''" :aria-label="`Magasin, ${nom(x)}`" @change="placer(x, $event)">
+                <option value="">N'importe quel magasin</option>
+                <option v-for="m in magasins" :key="m.nom" :value="m.nom">{{ m.nom }}{{ prixDans(x, m.nom) }}</option>
+                <option value="+">Autre magasin…</option>
+              </select>
               <button :disabled="x.quantite < 2" :aria-label="`Un de moins, ${nom(x)}`" @click="changer(x, { quantite: x.quantite - 1 })">−</button>
               <button :aria-label="`Un de plus, ${nom(x)}`" @click="changer(x, { quantite: x.quantite + 1 })">+</button>
               <button @click="retirer([x.id])">Retirer</button>

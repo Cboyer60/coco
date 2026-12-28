@@ -66,6 +66,8 @@ export function rayonDe(nom, imprime = '', choisi = '') {
 
 // Rayons où l'on revient chaque semaine.
 export const QUOTIDIENS = new Set(['Fruits et légumes', 'Viandes et poissons', 'Charcuterie et traiteur', 'Crèmerie et frais', 'Boulangerie', 'Épicerie salée', 'Boissons'])
+// Rayons dont les produits peuvent avoir un Nutri-Score.
+export const ALIMENTAIRES = new Set([...QUOTIDIENS, 'Surgelés', 'Épicerie sucrée', 'À classer'])
 const FETES = /BALLOTIN|CHOCOLAT|\bCHOC\b|KINDER|FERRERO|LINDT|LANVIN|BONBON|PAPILLOTE|\bNOEL\b|LUTIN|PAQUES|FOIE GRAS|CHAMPAGNE/
 export const occasionnel = ({ nom, ticket = '', rayon }) => rayon === 'Maison et loisirs' || FETES.test(simplifier(`${ticket} ${nom}`))
 

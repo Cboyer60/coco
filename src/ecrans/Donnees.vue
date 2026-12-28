@@ -77,6 +77,7 @@ async function enregistrerNom() {
   const deja = nom.trim() !== ancien && magasins.value.some((m) => m.nom === nom.trim())
   if (deja && !confirm(`« ${nom.trim()} » existe déjà. Réunir les deux magasins ? Cette action ne peut pas être annulée.`)) return
   await renommerMagasin(ancien, nom)
+  if (localStorage.getItem('magasin-liste') === ancien) localStorage.setItem('magasin-liste', nom.trim())
   renomme.value = null
   await charger()
 }

@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto'
 import { plusRecente } from '../src/controle.js'
 import { beforeEach, expect, it } from 'vitest'
-import { achetesSouvent, classer, codesDe, db, dejaImporte, enregistrerTicket, exporter, fixerLot, fusionner, importerCorrespondances, lignesDe, magasinsConnus, meilleurPrix, mouvements, nommer, normaliser, noterNouveau, noterReleve, produitsConnus, relierCode, renommer, renommerMagasin, restaurer, retirerReleve, supprimerTicket, tousLesPrix } from '../src/db.js'
+import { achetesSouvent, classer, codesDe, db, dejaImporte, enregistrerTicket, exporter, fixerLot, fusionner, importerCorrespondances, lignesDe, magasinsConnus, meilleurPrix, mouvements, nommer, normaliser, noterNouveau, noterReleve, prixChez, produitsConnus, relierCode, renommer, renommerMagasin, restaurer, retirerReleve, supprimerTicket, tousLesPrix } from '../src/db.js'
 
 let n = 0
 const ticket = (date, magasin, ...lignes) => ({
@@ -321,7 +321,9 @@ it('renomme un magasin partout, et pour les tickets suivants', async () => {
   const [{ id }] = await produitsConnus()
   await noterReleve(id, { date: '2026-01-03', magasin: 'Leclerc Persan', prix: 90 })
   await noterReleve(id, { date: '2026-01-03', magasin: 'Leclerc Pesran', prix: 95 })
+  await db.liste.add({ texte: 'X', quantite: 1, coche: false, magasin: 'Leclerc Pesran' })
   await renommerMagasin('Leclerc Pesran', ' Leclerc Persan ')
+  expect((await db.liste.toArray())[0].magasin).toBe('Leclerc Persan')
   expect(await magasinsConnus()).toEqual([{ nom: 'Leclerc Persan', tickets: 2 }])
   const [p] = await produitsConnus()
   expect(p.releves).toMatchObject([{ prix: 95 }]) // le dernier noté ce jour-là
@@ -354,4 +356,16 @@ it('garde le quotidien et attend 3 mois pour un achat de fête', async () => {
   expect(await noms()).not.toContain('BALLOTIN LAIT') // trois fois, mais sur deux mois : Noël
   await importer(ticket('2027-01-24', 'Leclerc Persan', ['BALLOTIN LAIT', 876]))
   expect((await noms())[0]).toBe('BALLOTIN LAIT')
+})
+
+it('donne le prix du magasin choisi et signale moins cher ailleurs', async () => {
+  await importer(ticket('2026-03-01', 'B', ['X', 100]))
+  await importer(ticket('2026-03-10', 'A', ['X', 120]))
+  const [p] = await produitsConnus()
+  const le = new Date(2026, 2, 15)
+  expect(prixChez(p, 'A', le)).toMatchObject({ paye: 120, ailleurs: '', mieux: { magasin: 'B', prix: 100 } })
+  expect(prixChez(p, 'B', le)).toMatchObject({ paye: 100, ailleurs: '', mieux: null })
+  expect(prixChez(p, 'C', le)).toMatchObject({ paye: 120, ailleurs: 'A' }) // jamais acheté là : dernier prix, en disant d'où il vient
+  expect(prixChez(p, '', le)).toMatchObject({ paye: 120, ailleurs: '' })
+  expect(prixChez(p, 'A', new Date(2026, 8, 1)).mieux).toBe(null) // trop vieux pour y croire
 })

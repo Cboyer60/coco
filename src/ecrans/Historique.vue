@@ -2,7 +2,7 @@
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { centimes, euros, jour, lotDe, prixDe, unitaire } from '../controle.js'
 import { classer, codesDe, detacherCode, ecartPrix, fixerLot, fusionner, meilleurPrix, mouvements, nomBrut, normaliser, noterNouveau, noterReleve, produitsConnus, relierCode, renommer, tousLesPrix } from '../db.js'
-import { RAYONS, parRayon } from '../rayons.js'
+import { ALIMENTAIRES, RAYONS, parRayon } from '../rayons.js'
 import { fiche, nomLisible, suggerer } from '../suggestions.js'
 import Appareil from './Appareil.vue'
 import Fermer from './Fermer.vue'
@@ -10,6 +10,7 @@ import Icone from './Icone.vue'
 import Nutrition from './Nutrition.vue'
 import PrixProduit from './PrixProduit.vue'
 import Scanner from './Scanner.vue'
+import TrouverFiche from './TrouverFiche.vue'
 
 const produits = ref([])
 const pret = ref(false)
@@ -172,6 +173,12 @@ async function relier(produit) {
   await charger()
 }
 
+const codesPris = computed(() => new Set(produits.value.flatMap(codesDe)))
+async function delier(p) {
+  if (!confirm(`Retirer le code-barres ${p.code} de « ${p.nom} » ? Tu pourras en choisir un autre.`)) return
+  await detacherCode(p.code)
+  await charger()
+}
 async function detacher() {
   await detacherCode(code.value)
   await charger()
@@ -332,7 +339,11 @@ async function reunir(p) {
           <div class="fiche">
             <p v-if="normaliser(p.ticket) !== normaliser(p.nom)"><small>Sur le ticket : {{ p.ticket }}</small></p>
             <PrixProduit :produit="p" @change="charger" />
-            <Nutrition v-if="p.code" :code="p.code" />
+            <template v-if="p.code">
+              <Nutrition :code="p.code" />
+              <button type="button" class="lien" @click="delier(p)">Ce n'est pas la bonne fiche</button>
+            </template>
+            <TrouverFiche v-else-if="ALIMENTAIRES.has(p.rayon)" :key="p.id" :produit="p" :pris="codesPris" @change="charger" />
             <details>
             <summary>Corriger ce produit</summary>
             <div class="fiche">

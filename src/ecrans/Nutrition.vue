@@ -4,10 +4,14 @@ import { NUTRIMENTS, fiche } from '../suggestions.js'
 
 const { code } = defineProps({ code: { type: String, required: true } })
 const f = ref(null)
+const cherche = ref(true)
 watch(() => code, async (c) => {
   f.value = null
+  cherche.value = true
   const lue = await fiche(c).catch(console.error)
-  if (c === code) f.value = lue ?? null
+  if (c !== code) return
+  f.value = lue ?? null
+  cherche.value = false
 }, { immediate: true })
 const lignes = computed(() => NUTRIMENTS.map(([nom, unite], i) => ({ nom, unite, valeur: f.value?.valeurs[i] })).filter((l) => l.valeur))
 const nombre = (v) => Number(v).toLocaleString('fr-FR', { maximumFractionDigits: 2 })
@@ -24,4 +28,5 @@ const nombre = (v) => Number(v).toLocaleString('fr-FR', { maximumFractionDigits:
     </table>
     <p><small>{{ f.nom }}, d'après Open Food Facts. Saisi par des bénévoles : en cas de doute, l'emballage fait foi.</small></p>
   </details>
+  <p v-if="!cherche && !f?.nutriscore"><small>Pas de Nutri-Score pour ce code-barres dans les fiches Open Food Facts de l'appli.</small></p>
 </template>

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { nomLisible, suggerer, trouverFiche } from '../src/suggestions.js'
+import { fichesProches, indexer, nomLisible, suggerer, trouverFiche } from '../src/suggestions.js'
 
 const base = '111\tCarottes\tNotre Jardin\t265 g\tA\t24\t0.3\t\t3.4\t3.2\t2.6\t0.5\t0.55\n222\tEau minérale\tHépar\t1 l\n2223\tLait\t\t'
 const produits = ['CAROTTES EF 1/2 NOTRE JARDIN', 'CAROTTES 3X130G PNE', 'LENTILLES 1/2 NOTRE JARDIN', 'HEPAR PET 6X1L', 'LARDONS VOLAIL.FUMES 2X75G', 'BEURRE DOUX 250G', 'BEURRE DOUX 500G', 'EAU SOURCE CRISTALINE 6X1L5', 'EAU MINER NATUR GAZ,DIE,1.25L'].map((nom) => ({ nom }))
@@ -28,4 +28,22 @@ it('compose un nom lisible, sans répéter la marque ni la taille', () => {
   expect(nomLisible({ nom: 'Carottes', marque: 'Marque Repère, Notre Jardin', quantite: '265 g (400 g' })).toBe('Carottes Notre Jardin 265 g')
   expect(nomLisible({ nom: 'Nutella 630 g', marque: 'Nutella, Ferrero', quantite: '630 g' })).toBe('Nutella 630 g')
   expect(nomLisible({ nom: 'Lait', marque: '', quantite: '' })).toBe('Lait')
+})
+
+const index = indexer([
+  ['1', 'Mozzarella râpée', 'Carrefour', '150 g', 'D'],
+  ['2', 'Mozzarella râpée', 'Marque Repère, Les Croisés', '150g', 'D'],
+  ['3', 'Mozzarella râpée', 'Marque Repère, Les Croisés', '1 kg', 'D'],
+  ['4', 'Mozzarella râpée', 'Marque Repère, Les Croisés', '150g', 'D'], // même produit, autre code
+  ['5', 'Mozzarella boule', 'Galbani', '125 g', ''], // sans Nutri-Score
+  ['6', 'Emmental râpé', 'Président', '150 g', 'C'],
+  ...Array.from({ length: 50 }, (_, i) => [`9${i}`, `Produit${'abcdefghij'[i % 10]} divers`, '', '', 'A']),
+].map((l) => l.join('\t')).join('\n'))
+const codes = (nom, magasin, ticket) => fichesProches(index, { nom, ticket, achats: [{ magasin }] }).map((f) => f.code)
+
+it('cherche les fiches par le nom, sans les marques des autres enseignes', () => {
+  expect(codes('Mozzarella râpée 150 g', 'Leclerc Persan')).toEqual(['2', '3'])
+  expect(codes('Mozzarella râpée 150 g', 'Carrefour Market')).toEqual(['1'])
+  expect(codes('Mozzarella râpée 150 g', 'Leclerc Persan', 'MOZZA.RAP.LC 22%MG')[0]).toBe('2') // les abréviations du ticket ne gênent pas
+  expect(codes('Doudoune femme', 'Leclerc Persan')).toEqual([])
 })

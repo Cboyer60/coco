@@ -130,6 +130,9 @@ td:first-child { white-space: nowrap; }
 .scan { position: fixed; z-index: 1; right: 1rem; bottom: calc(80px + env(safe-area-inset-bottom)); min-height: 56px; gap: .6rem; padding: 0 1.2rem; border-radius: 18px; box-shadow: 0 2px 10px #0006; }
 section:has(> .scan) { padding-bottom: 4.5rem; }
 .scanne:focus { outline: none; }
+.trouvees, .fiche > .deux, .fiche > .scanner { width: 100%; }
+.scan-ici { gap: .5rem; }
+.proposes small { display: block; }
 .proposes { display: grid; gap: .5rem; }
 .proposes button { width: 100%; min-height: 52px; justify-content: space-between; gap: 1rem; text-align: left; border-color: var(--accent); }
 .fiche details { width: 100%; }
@@ -187,8 +190,11 @@ p.a-verifier { padding: .6rem .8rem; border-radius: 8px; }
 .courses label { flex: 1; display: flex; align-items: center; gap: .8rem; min-height: 56px; padding: .3rem 0; cursor: pointer; }
 .courses input { width: 1.6rem; min-height: 1.6rem; flex: none; accent-color: var(--accent); }
 .quantite { min-width: 48px; padding: 0 .5rem; font-variant-numeric: tabular-nums; }
-.reglage { flex-basis: 100%; display: flex; justify-content: flex-end; gap: .5rem; padding-bottom: .6rem; }
+.reglage { flex-basis: 100%; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem; padding-bottom: .6rem; }
 .reglage button { min-width: 48px; }
+.courses .badge { display: inline-block; }
+.courses .moins { color: var(--accent); font-weight: 600; }
+section > .puces:first-child { margin-top: 0; }
 .courses .fait .nom { text-decoration: line-through; color: var(--discret); }
 .bilan { display: grid; gap: .5rem; margin-top: 1rem; }
 .bilan p { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .3rem 1rem; margin: 0; }

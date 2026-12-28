@@ -205,6 +205,21 @@ export function parMagasin(produit) {
   return [...derniers.values()].sort((a, b) => a.prix - b.prix)
 }
 
+// Ce que coûtera le produit dans ce magasin, sinon au dernier prix connu (ailleurs : le magasin de ce prix).
+// mieux : un autre magasin où il était moins cher ces 90 derniers jours ; plus vieux, le prix a sans doute bougé.
+export function prixChez(p, magasin, aujourdhui = new Date()) {
+  const prix = parMagasin(p)
+  const ici = prix.find((a) => a.magasin === magasin)
+  const a = ici ?? p.dernier
+  const debut = new Date(aujourdhui - 90 * 864e5).toLocaleDateString('sv')
+  const [mieux] = prix.filter((x) => x.date >= debut)
+  return {
+    paye: a.montant ?? (p.parKilo ? p.dernier.montant : null) ?? a.prix, // un produit pesé : ce qu'il a coûté, pas son prix au kilo
+    ailleurs: magasin && !ici ? a.magasin : '',
+    mieux: !auPoids(p) && mieux?.magasin !== a.magasin && mieux?.prix < a.prix ? mieux : null,
+  }
+}
+
 // Une hausse ou une baisse se mesure dans un même magasin. Entre deux magasins, c'est un écart, pas une évolution.
 export function mouvements(produits) {
   const changes = produits.map((produit) => ({ produit, ...ecartPrix(produit) })).filter((m) => m.ecart)
@@ -228,13 +243,14 @@ export async function magasinsConnus() {
 }
 // Vers un nom déjà pris, les deux magasins n'en font plus qu'un.
 export const renommerMagasin = (ancien, saisi) =>
-  db.transaction('rw', db.tickets, db.produits, async () => {
+  db.transaction('rw', db.tickets, db.produits, db.liste, async () => {
     const nom = saisi.trim()
     if (!nom) throw new Error('Il manque le nom du magasin.')
     await db.tickets.filter((t) => t.magasin === ancien).modify((t) => {
       t.magasinLu ??= ancien
       t.magasin = nom
     })
+    await db.liste.filter((x) => x.magasin === ancien).modify({ magasin: nom })
     await db.produits.filter((p) => p.releves?.some((r) => r.magasin === ancien)).modify((p) => {
       const releves = p.releves.map((r) => (r.magasin === ancien ? { ...r, magasin: nom } : r))
       p.releves = releves.filter((r, i) => releves.findIndex((x) => memeReleve(x, r)) === i) // un seul par magasin et par jour
