@@ -133,7 +133,7 @@ async function importer(fichiers, enPhoto) {
           dejaLa.value.push(await nommer(ticket))
           faits.push(fichiers[i])
         } else if (!ticket.enseigne || !ticket.lignes.length) {
-          messages.value.push(`${nom} : ticket non reconnu : l'appli lit ceux de Leclerc et d'Auchan.${enPhoto ? ' Reprends la photo à plat, bien éclairée, avec le haut du ticket visible.' : ''}`)
+          messages.value.push(`${nom} : ticket non reconnu : l'appli lit ceux de Leclerc, d'Auchan et de Marché Frais.${enPhoto ? ' Reprends la photo à plat, bien éclairée, avec le haut du ticket visible.' : ''}`)
         } else if (ticket.exact && controler(ticket).ok) {
           // Texte exact et compte bon : rien à vérifier. Après OCR, un nom peut être faux : on demande.
           const id = await enregistrerTicket(await nommer(ticket))

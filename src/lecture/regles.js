@@ -6,7 +6,7 @@ const ARTICLE = new RegExp(`^(.*?\\S)\\s+${PRIX}${FIN}`)
 const QUANTITE = new RegExp(`^(\\d+)\\s*[xX%]\\s*${PRIX}\\s*[€eE]?\\s+${PRIX}${FIN}`)
 // Ce qui change d'une enseigne à l'autre. nom : cherché dans l'en-tête. total : le prix est le dernier groupe.
 // nombre : ligne du nombre d'articles, si elle n'est pas dans celle du total. carte : montant payé, une deuxième lecture du total.
-// fin : ce qui suit le total, si celui-ci n'est pas lu.
+// fin : ce qui suit les articles. net : total imprimé plus bas, après la TVA. article : quantité, nom, prix unitaire et montant sur une ligne.
 const MODELES = [
   {
     enseigne: 'Leclerc',
@@ -24,6 +24,16 @@ const MODELES = [
     carte: new RegExp(`CARTE\\s+BANCAIRE\\s+${PRIX}$`, 'i'),
     caisse: /^Caisse\s*\S?\s+(\d+)\s+Ticket\s*\S?\s+(\d+)/im,
   },
+  {
+    enseigne: 'Marché Frais',
+    nom: /MARCH[EÉ]\s+FRAIS/i,
+    article: new RegExp(`^\\S{1,2}\\s+([\\dIl]+)\\s*[xX]\\s+(.*?\\S)\\s+${PRIX}\\s*\\S{0,2}\\s+${PRIX}${FIN}`),
+    nombre: /LIGNES?\s+(\d+)\s+ARTICLES?/i,
+    fin: /^\d+\s+LIGNES?\b|^(\S{1,2}\s+)?TVA\b/i,
+    net: new RegExp(`^NET\\s+TTC\\s+${PRIX}`, 'i'),
+    carte: new RegExp(`^CB\\b.*?\\s${PRIX}${FIN}`),
+    caisse: /Ticket\s+vente\s+(\d+)/i,
+  },
 ]
 // Si le total est illisible, on s'arrête quand même avant la partie paiement.
 const PAIEMENT = /^(CB\b|CARTE\b|Bon d.achat|Bon imm[ée]diat|Reste [àa] payer|ESPECES\b|CHEQUE|TICKET RESTAURANT|DEBIT\b|MONTANT)/i
@@ -38,7 +48,7 @@ function lireDate(texte) {
   const s = sansAccent(texte)
   let j, m, a
   const lettres = s.match(/(\d{1,2})\s+([a-z]{3,9})\.?\s+(20\d{2})/)
-  const chiffres = s.match(/\b(\d{2})\/(\d{2})\/(\d{2})\b/)
+  const chiffres = s.match(/\b(\d{2})\/(\d{2})\/(?:20)?(\d{2})\b/)
   if (lettres && MOIS.some((x) => lettres[2].startsWith(x))) {
     ;[j, m, a] = [+lettres[1], MOIS.findIndex((x) => lettres[2].startsWith(x)) + 1, +lettres[3]]
   } else if (chiffres) {
@@ -49,7 +59,7 @@ function lireDate(texte) {
 }
 
 function lireEntete(lignes, toutes) {
-  const i = lignes.findIndex((l) => /^Caisse\b/i.test(l))
+  const i = lignes.findIndex((l) => /^Caisse\b|\bCaisse\s+\d+$|\bDescription\b/i.test(l))
   const tete = lignes.slice(0, i < 0 ? 10 : i + 2)
   // En-tête illisible : le nom revient souvent en bas (site, carte de fidélité). Pas dans un article : « AUCHAN PUREE ».
   const nomme = (ou) => MODELES.find((m) => ou.some((l) => m.nom.test(l)))
@@ -58,7 +68,7 @@ function lireEntete(lignes, toutes) {
   const caisse = tete.join('\n').match((modele ?? MODELES[0]).caisse)
   const noms = tete.filter((l) => modele?.nom.test(l) && !/www|\.\s?fr\b/i.test(l) && !ARTICLE.test(l))
   // Le logo est lu « E.Leclerc (®) » : seul un reste avec un vrai mot est une ville.
-  let ville = noms.map((l) => l.replace(new RegExp(`^.*?${enseigne}`, 'i'), '').replace(/E\.\s?LECLERC/gi, '').trim()).find((v) => /\p{L}{2}/u.test(v))
+  let ville = noms.map((l) => l.replace(new RegExp(`^.*?(?:${modele.nom.source})`, 'i'), '').replace(/E\.\s?LECLERC/gi, '').trim()).find((v) => /\p{L}{2}/u.test(v))
   if (modele && !ville) ville = tete.map((l) => l.match(/(?:^|\s)\d{5}\s+(.+)$/)?.[1]).find(Boolean) ?? ''
   ville = (ville ?? '').toLowerCase().replace(/(^|[\s'’-])(\p{L})/gu, (_, a, b) => a + b.toUpperCase())
   return {
@@ -70,6 +80,12 @@ function lireEntete(lignes, toutes) {
     heure: tete.join('\n').match(/20\d{2}\s+(?:à\s+)?(\d{2}:\d{2})\b/)?.[1] ?? '',
     caisse: caisse?.slice(1).join('-') ?? '',
   }
+}
+
+function compter(texte, quantite, unitaire, montant) {
+  // Le montant de la ligne fait foi si la division tombe juste.
+  const prix = quantite && montant % quantite === 0 ? montant / quantite : unitaire
+  return { texte, quantite, prix, ...(unitaire !== prix && { unitaire }) } // l'un des deux est mal lu : recouper tranchera
 }
 
 export function lireTicket(pages) {
@@ -85,7 +101,7 @@ export function lireTicket(pages) {
   lecture: for (const [p, page] of textes.entries()) {
     let premiere = p > 0
     for (const l of p === 0 ? page.slice(debut) : page) {
-      const t = l.match(modele.total)
+      const t = modele.total && l.match(modele.total)
       if (t) {
         if (!modele.nombre) nbArticles = +t[1]
         total = cents(t.at(-1))
@@ -99,14 +115,12 @@ export function lireTicket(pages) {
         continue
       }
       let ligne
+      const complete = modele.article && l.match(modele.article)
       const q = l.match(QUANTITE)
       const precedente = lignes.at(-1)
-      if (q && attente) {
-        const quantite = +q[1]
-        const montant = cents(q[3])
-        // Le montant de la ligne fait foi si la division tombe juste.
-        ligne = { texte: attente, quantite, prix: quantite && montant % quantite === 0 ? montant / quantite : cents(q[2]) }
-        if (cents(q[2]) !== ligne.prix) ligne.unitaire = cents(q[2]) // l'un des deux est mal lu : recouper tranchera
+      if (complete) ligne = compter(nettoyer(complete[2]), +complete[1].replace(/[Il]/g, '1'), cents(complete[3]), cents(complete[4]))
+      else if (q && attente) {
+        ligne = compter(attente, +q[1], cents(q[2]), cents(q[3]))
       } else if (q && premiere && precedente && precedente.quantite * precedente.prix === cents(q[3])) {
         premiere = false // seule la ligne de quantité est répétée
         continue
@@ -137,5 +151,7 @@ export function lireTicket(pages) {
   const chercher = (motif) => motif && textes.flat().map((l) => l.match(motif)).find(Boolean)?.[1]
   const paiement = chercher(modele.carte)
   nbArticles ??= +chercher(modele.nombre) || null
+  const net = chercher(modele.net)
+  if (net) total = cents(net)
   return { ...entete, total, nbArticles, lignes, ...(paiement && { paye: cents(paiement) }) }
 }

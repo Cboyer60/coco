@@ -164,6 +164,45 @@ function aplatir(canvas, pente) {
   c.putImageData(sortie, 0, 0)
 }
 
+// Fait tourner l'image d'un nombre de quarts de tour.
+function tourner(image, quarts) {
+  const canvas = document.createElement('canvas')
+  const couche = quarts % 2
+  canvas.width = couche ? image.height : image.width
+  canvas.height = couche ? image.width : image.height
+  const c = canvas.getContext('2d', { willReadFrequently: true })
+  c.translate(canvas.width / 2, canvas.height / 2)
+  c.rotate((quarts * Math.PI) / 2)
+  c.drawImage(image, -image.width / 2, -image.height / 2)
+  return canvas
+}
+
+// Une photo couchée a ses lignes de texte à la verticale : l'encre s'y regroupe mieux dans ce sens.
+export function estCouchee(points, l, h) {
+  const force = (p, hauteur) => {
+    const rangs = new Uint32Array(hauteur * 2)
+    const pente = Math.tan(inclinaison(p, hauteur))
+    for (const [x, y] of p) rangs[Math.max(0, Math.round(y - x * pente + hauteur / 2))]++
+    return rangs.reduce((s, n) => s + n * n, 0) * hauteur
+  }
+  return force(points.map(([x, y]) => [y, x]), l) > force(points, h)
+}
+function couchee(image) {
+  const l = 700
+  const h = Math.round((l * image.height) / image.width)
+  const petit = dessiner(image, { x: 0, y: 0, l: image.width, h: image.height }, l, h)
+  const g = gris(petit)
+  liberer(petit)
+  const fond = moyenne(g, l, h, 10)
+  const p = trouverPapier(g, l, h) ?? { x: 0, y: 0, l: 1, h: 1 }
+  const points = []
+  for (let i = 0; i < g.length; i++) {
+    const [x, y] = [i % l, Math.floor(i / l)]
+    if (g[i] < fond[i] * 0.85 && x > p.x * l && x < (p.x + p.l) * l && y > p.y * h && y < (p.y + p.h) * h) points.push([x, y])
+  }
+  return estCouchee(points, l, h)
+}
+
 function preparer(image, { largeur, recadrer, lisser, aplati }) {
   const zone = { x: 0, y: 0, l: image.width, h: image.height }
   if (recadrer) {
@@ -206,8 +245,9 @@ const POIDS = /(^|[^\d.,-]|[^\d][.,]|,(?=\d{4}))([1-9]\d?[05])6G?(?![\d.,:])/g
 
 // Le décor autour du ticket est lu comme du texte. Les mots sûrs donnent la colonne du ticket : on jette ce qui en sort.
 // lignes : pour chaque ligne lue, ses mots { text, confidence, bbox: { x0, x1 } }. largeur : celle de l'image.
+const estSur = (m) => MONTANT.test(m.text) || (m.confidence >= 80 && /[\p{L}\d]{3}/u.test(m.text))
 export function garderTicket(lignes, largeur) {
-  const surs = lignes.flat().filter((m) => MONTANT.test(m.text) || (m.confidence >= 80 && /[\p{L}\d]{3}/u.test(m.text)))
+  const surs = lignes.flat().filter(estSur)
   const marge = largeur * 0.05
   // Un bord compte si trois mots sûrs s'y alignent : un mot isolé du décor ne l'élargit pas.
   const bord = (valeurs) => valeurs.find((v, i) => Math.abs(valeurs[i + 2] - v) <= marge)
@@ -220,18 +260,30 @@ export function garderTicket(lignes, largeur) {
   return lignes.map((l) => l.filter(dedans).map((m) => m.text).join(' ').replace(POIDS, '$1$2G')).filter(Boolean).join('\n')
 }
 
+const SENS = new WeakMap() // photo → quarts de tour qui la remettent à l'endroit, trouvés à la première lecture
+
 // Même contrat que lirePdf : une photo par morceau du ticket, de haut en bas.
 export async function lirePhotos(fichiers, reglage, progression = () => {}) {
   const textes = []
   for (const [i, f] of fichiers.entries()) {
     progression(i + 1, fichiers.length, 0)
     const image = await createImageBitmap(f)
-    const canvas = preparer(image, reglage)
+    const sens = SENS.has(f) ? [SENS.get(f)] : couchee(image) ? [3, 1, 0, 2] : [0, 2, 3, 1]
+    let meilleur
+    for (const quarts of sens) {
+      const droite = quarts ? tourner(image, quarts) : image
+      const canvas = preparer(droite, reglage)
+      if (quarts) liberer(droite)
+      const { blocks } = await reconnaitre(canvas, (part) => progression(i + 1, fichiers.length, part), { blocks: true })
+      const lignes = (blocks ?? []).flatMap((b) => b.paragraphs.flatMap((p) => p.lines.map((l) => l.words)))
+      const surs = lignes.flat().filter(estSur).length
+      if (!meilleur || surs > meilleur.surs) meilleur = { quarts, surs, texte: garderTicket(lignes, canvas.width) }
+      liberer(canvas)
+      if (surs >= 10) break // à l'endroit, un ticket a bien plus de mots sûrs ; à l'envers, presque aucun
+    }
     image.close()
-    const { blocks } = await reconnaitre(canvas, (part) => progression(i + 1, fichiers.length, part), { blocks: true })
-    const lignes = (blocks ?? []).flatMap((b) => b.paragraphs.flatMap((p) => p.lines.map((l) => l.words)))
-    textes.push(garderTicket(lignes, canvas.width))
-    liberer(canvas)
+    SENS.set(f, meilleur.quarts)
+    textes.push(meilleur.texte)
   }
   return { textes, exact: false }
 }

@@ -161,3 +161,26 @@ Reçu CARTE BANCAIRE 2,00
   expect(t).toMatchObject({ total: null, paye: 200, nbArticles: 1 })
   expect(t.lignes).toHaveLength(1)
 })
+
+it('lit un ticket Marché Frais : quantité, prix unitaire et montant sur la même ligne', () => {
+  const t = lireTicket([`MARCHE FRAIS \\
+Av. du Test
+95000 Ville
+TVA intracom
+02/01/2026 10:11:12 N° Ticket vente 123456
+Caissier 1 Test *
+B0000 0000 3,0.15 Caisse 001
+T Qt Description PU TTC
+D 1x *250G PAIN TEST 0,80 € 0,80 €
+D 4x +TOMATE GROS. 1,20 € 4,80 €
+D Ix *YAOURT X4 340G 2,00 € 2,00 &€
+3 LIGNES 6 ARTICLES
+TVA Taux Mt.HT Mt.TVA Mt.TTC
+D 5,5% 7,20 € 0,40 € 7,60 €
+TOTAL HT 7,20 €
+NET TTC 7,60 €
+CB SSC 7,60 €`])
+  expect(t).toMatchObject({ enseigne: 'Marché Frais', magasin: 'Marché Frais Ville', date: '2026-01-02', heure: '10:11', caisse: '123456', total: 760, paye: 760, nbArticles: 6 })
+  expect(t.lignes.map((l) => [l.texte, l.quantite, l.prix])).toEqual([['250G PAIN TEST', 1, 80], ['TOMATE GROS.', 4, 120], ['YAOURT X4 340G', 1, 200]])
+  expect(controler(t).ok).toBe(true)
+})

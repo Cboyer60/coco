@@ -11,3 +11,11 @@ it('mesure la pente à chaque hauteur : un ticket penché en haut, droit en bas'
   expect(pente(150)).toBeCloseTo(0.1, 1)
   expect(pente(1000)).toBeCloseTo(0, 2)
 })
+
+it('reconnaît une photo couchée', async () => {
+  const { estCouchee } = await import('../src/lecture/photo.js')
+  const points = []
+  for (let y = 10; y < 390; y += 20) for (let x = 0; x < 300; x += 3) for (let k = 0; k < 6; k++) points.push([x, y + k])
+  expect(estCouchee(points, 300, 400)).toBe(false)
+  expect(estCouchee(points.map(([x, y]) => [y, x]), 400, 300)).toBe(true)
+})
